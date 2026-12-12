@@ -1,11 +1,14 @@
 import './style.css';
 import {
-  init as csInit, RenderingEngine, Enums, volumeLoader, setVolumesForViewports, cache, getRenderingEngine, metaData, eventTarget,
+  init as csInit, RenderingEngine, Enums, volumeLoader, setVolumesForViewports, cache, getRenderingEngine, eventTarget,
 } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { readStudy, formatDate, type StudyInfo, type SeriesInfo } from './loader';
-import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop } from './native';
+import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG } from './native';
+import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type PresetName } from './voi';
+import { geomFromVolume, type Geom } from './pano';
+import { initPano } from './panoui';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -23,12 +26,27 @@ const VPS = [
 ];
 const MPR_IDS = VPS.map((v) => v.id);
 
+const HINTS: Record<string, string> = {
+  WindowLevel: 'Contraste: arrastra con el botón izquierdo (arriba/abajo = brillo · izquierda/derecha = contraste).',
+  Crosshairs: 'Cruz: haz clic en cualquier plano y los otros dos se mueven a ese punto.',
+  Pan: 'Mover: arrastra la imagen con el botón izquierdo.',
+  Zoom: 'Zoom: arrastra hacia arriba/abajo con el botón izquierdo (o rueda presionada = mover, botón derecho = zoom).',
+  Length: 'Distancia: clic en el punto inicial y clic en el punto final (o arrastra). Úsala en Axial, Coronal o Sagital.',
+  Angle: 'Ángulo: clic en el primer punto, clic en el vértice y clic en el tercer punto.',
+  Probe: 'Densidad: haz clic en un punto de la imagen (Axial, Coronal o Sagital).',
+};
+
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 let engine: RenderingEngine;
 let currentVolumeId: string | null = null;
 let activeTool = 'WindowLevel';
-let baseVOI: { lower: number; upper: number } | null = null;
-let dataRange: { min: number; max: number } | null = null;
+let stats: VolStats | null = null;
+let geom: Geom | null = null;
+let curVOI: VOI = { lower: 0, upper: 1 };
+let sharpAmount = 0.24;
+let settingVOI = false;
+let pointerInMpr = false; // solo se aceptan cambios de ventana hechos por el usuario con el mouse
+let pano: ReturnType<typeof initPano>;
 
 function toast(msg: string, ms = 3500) {
   const t = $('toast');
@@ -44,9 +62,11 @@ function setLoading(text: string | null, frac = 0) {
   $('loading-text').textContent = text;
   $('loading-bar').style.width = `${Math.round(frac * 100)}%`;
 }
+function setHint(t: string) { $('hint').textContent = t; }
 
 async function boot() {
-  await csInit();
+  // Sin reducción de resolución: ni al mover la imagen ni durante la carga progresiva
+  await csInit({ rendering: { lossyDownsampling: { final: false, interactive: false, interleavedLoading: false } } } as any);
   dicomImageLoader.init({ maxWebWorkers: Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1)) });
   csTools.init();
 
@@ -80,10 +100,7 @@ async function boot() {
     getReferenceLineSlabThicknessControlsOn: () => false,
   });
   mpr.setToolActive('StackScroll', { bindings: [{ mouseButton: MouseBindings.Wheel }] });
-  mpr.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
-  mpr.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }] });
-  ['Length', 'Angle', 'Probe'].forEach((n) => mpr.setToolPassive(n));
-  mpr.setToolActive('WindowLevel', { bindings: [{ mouseButton: MouseBindings.Primary }] });
+  applyTool('WindowLevel');
 
   // Grupo 3D
   const g3 = ToolGroupManager.createToolGroup(G3D);
@@ -96,8 +113,51 @@ async function boot() {
     try { g3.addTool('OrientationMarker', { overlayMarkerType: 1 }); g3.setToolEnabled('OrientationMarker'); } catch { /* opcional */ }
   }
 
+  // Aviso con el resultado de cada medición
+  eventTarget.addEventListener(TEnums.Events.ANNOTATION_COMPLETED, ((e: any) => {
+    const st = e.detail?.annotation?.data?.cachedStats;
+    const first: any = st && Object.values(st)[0];
+    if (!first) return;
+    if (first.length != null) toast(`Distancia: ${Number(first.length).toFixed(1)} mm`, 3000);
+    else if (first.angle != null) toast(`Ángulo: ${Number(first.angle).toFixed(1)}°`, 3000);
+    else if (first.value != null) toast(`Densidad: ${Math.round(first.value)}`, 3000);
+  }) as any);
+
+  VPS.forEach((v) => $(v.el).addEventListener('pointerdown', () => { pointerInMpr = true; }, true));
+  window.addEventListener('pointerup', () => setTimeout(() => { pointerInMpr = false; }, 80), true);
+
+  // Cambios de contraste hechos con el mouse -> sincronizar los otros planos y los controles
+  VPS.forEach((v) => {
+    $(v.el).addEventListener(Enums.Events.VOI_MODIFIED, ((e: any) => {
+      if (settingVOI || !pointerInMpr) return; // ignora la ventana que Cornerstone impone por su cuenta
+      const r = e.detail?.range;
+      if (r && Number.isFinite(r.lower) && Number.isFinite(r.upper)) setVOI({ lower: r.lower, upper: r.upper }, v.id);
+    }) as any);
+  });
+
+  pano = initPano({
+    engine: () => engine,
+    geom: () => geom,
+    voi: () => curVOI,
+    sharpen: () => sharpAmount,
+    onMode: (on) => {
+      if (on) {
+        $('grid').classList.remove('single');
+        document.querySelectorAll('.vp').forEach((x) => x.classList.remove('max'));
+        applyTool('none');
+        setHint('');
+      } else {
+        applyTool(activeTool);
+        setHint(HINTS[activeTool] || '');
+      }
+    },
+    toast,
+  });
+
   wireUI();
   new ResizeObserver(() => engine.resize(true, false)).observe($('grid'));
+  setHint(HINTS.WindowLevel);
+  applySharpen();
 
   // Modo pendrive: si hay un estudio junto al ejecutable, se abre solo.
   if (isDesktop) {
@@ -113,19 +173,70 @@ async function boot() {
   }
 }
 
-function selectTool(name: string) {
+/** Deja activa solo la herramienta pedida en el botón izquierdo ('none' = ninguna). */
+function applyTool(name: string) {
   const mpr = ToolGroupManager.getToolGroup(MPR_GROUP);
   if (!mpr) return;
-  if (activeTool === 'Crosshairs' && name !== 'Crosshairs') mpr.setToolDisabled('Crosshairs');
-  else if (['Length', 'Angle', 'Probe'].includes(activeTool) || activeTool === 'WindowLevel') mpr.setToolPassive(activeTool);
-  else if (activeTool === 'Pan') mpr.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
-  else if (activeTool === 'Zoom') mpr.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }] });
-
+  mpr.setToolDisabled('Crosshairs');
+  ['WindowLevel', 'Length', 'Angle', 'Probe'].forEach((n) => mpr.setToolPassive(n));
+  mpr.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
+  mpr.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }] });
+  if (name === 'none') return;
   if (name === 'Pan') mpr.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Primary }, { mouseButton: MouseBindings.Auxiliary }] });
   else if (name === 'Zoom') mpr.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Primary }, { mouseButton: MouseBindings.Secondary }] });
   else mpr.setToolActive(name, { bindings: [{ mouseButton: MouseBindings.Primary }] });
+}
+
+function selectTool(name: string) {
+  if (pano?.isActive()) pano.exit();
+  applyTool(name);
   activeTool = name;
   document.querySelectorAll('#toolbar button').forEach((b) => b.classList.toggle('active', (b as HTMLElement).dataset.tool === name));
+  setHint(HINTS[name] || '');
+  if (['Length', 'Angle', 'Probe'].includes(name)) toast(HINTS[name], 4500);
+}
+
+// ---------------------------------------------------------------- contraste, brillo, nitidez
+function bounds() {
+  const lo = stats ? stats.min : 0;
+  const hi = stats ? Math.max(lo + 1, stats.p(0.9995)) : 1;
+  return { lo, hi, span: hi - lo };
+}
+function voiToSliders(v: VOI) {
+  const { hi, span } = bounds();
+  const center = (v.lower + v.upper) / 2, width = v.upper - v.lower;
+  const t = Math.max(0, Math.min(1, (hi - center) / span));
+  const c = Math.max(0, Math.min(1, 1 - Math.sqrt(Math.max(0, width) / span)));
+  return { t, c };
+}
+function slidersToVOI(t: number, c: number): VOI {
+  const { hi, span } = bounds();
+  const width = Math.max(span * 0.01, span * (1 - c) * (1 - c));
+  const center = hi - t * span;
+  return { lower: center - width / 2, upper: center + width / 2 };
+}
+function syncSliders() {
+  const { t, c } = voiToSliders(curVOI);
+  ($('sl-bright') as HTMLInputElement).value = String(Math.round(t * 1000));
+  ($('sl-contrast') as HTMLInputElement).value = String(Math.round(c * 1000));
+}
+function setVOI(v: VOI, exceptId?: string) {
+  curVOI = v;
+  settingVOI = true;
+  try {
+    MPR_IDS.filter((id) => id !== exceptId).forEach((id) => (engine.getViewport(id) as any)?.setProperties({ voiRange: v }));
+    engine.renderViewports(MPR_IDS);
+  } finally { settingVOI = false; }
+  syncSliders();
+  pano?.refreshImages();
+}
+function applyPreset(name: PresetName) {
+  if (!stats) return;
+  setVOI(presetVOI(name, stats));
+}
+function applySharpen() {
+  document.body.classList.toggle('sharp', sharpAmount > 0);
+  $('sharpen-k').setAttribute('kernelMatrix', sharpenKernel(sharpAmount));
 }
 
 function wireUI() {
@@ -134,32 +245,49 @@ function wireUI() {
   $('btn-open').onclick = open;
   $('btn-open-2').onclick = open;
   input.onchange = () => { if (input.files?.length) openFiles(Array.from(input.files)); input.value = ''; };
+  $('btn-pano').onclick = () => (pano.isActive() ? pano.exit() : pano.enter());
 
   document.querySelectorAll<HTMLButtonElement>('#toolbar button').forEach((b) => { b.onclick = () => selectTool(b.dataset.tool!); });
-  $('btn-reset').onclick = resetViews;
+  $('btn-reset').onclick = () => { applyPreset('auto'); ($('wl-preset') as HTMLSelectElement).value = 'auto'; resetViews(); };
   $('btn-clear').onclick = () => {
-    const ann = (csTools as any).annotation;
-    ann?.state?.removeAllAnnotations?.();
+    (csTools as any).annotation?.state?.removeAllAnnotations?.();
     engine.render();
   };
-  ($('wl-preset') as HTMLSelectElement).onchange = (e) => {
-    const s = e.target as HTMLSelectElement;
-    applyPreset(s.value); s.value = '';
+  ($('wl-preset') as HTMLSelectElement).onchange = (e) => applyPreset((e.target as HTMLSelectElement).value as PresetName);
+  ($('sl-bright') as HTMLInputElement).oninput = () => {
+    if (!stats) return;
+    const c = voiToSliders(curVOI).c;
+    setVOI(slidersToVOI(Number(($('sl-bright') as HTMLInputElement).value) / 1000, c));
+  };
+  ($('sl-contrast') as HTMLInputElement).oninput = () => {
+    if (!stats) return;
+    const t = voiToSliders(curVOI).t;
+    setVOI(slidersToVOI(t, Number(($('sl-contrast') as HTMLInputElement).value) / 1000));
+  };
+  ($('sl-sharp') as HTMLInputElement).oninput = (e) => {
+    sharpAmount = (Number((e.target as HTMLInputElement).value) / 100) * 0.8;
+    applySharpen();
+    pano?.refreshImages();
   };
   ($('preset-3d') as HTMLSelectElement).onchange = (e) => apply3DPreset((e.target as HTMLSelectElement).value);
   ($('shift-3d') as HTMLInputElement).oninput = (e) => shift3D(Number((e.target as HTMLInputElement).value));
   $('btn-shot').onclick = screenshot;
 
   // Doble clic: maximizar / restaurar una vista
-  document.querySelectorAll<HTMLElement>('.vp').forEach((vp) => {
+  document.querySelectorAll<HTMLElement>('#grid > .vp').forEach((vp) => {
     vp.addEventListener('dblclick', (ev) => {
+      if (pano?.isActive()) return;
       if ((ev.target as HTMLElement).closest('.vp-tools')) return;
       const grid = $('grid');
       const single = !grid.classList.contains('single');
       document.querySelectorAll('.vp').forEach((x) => x.classList.remove('max'));
       if (single) vp.classList.add('max');
       grid.classList.toggle('single', single);
-      requestAnimationFrame(() => engine.resize(true, false));
+      requestAnimationFrame(() => {
+        engine.resize(true, false);
+        ['axial', 'coronal', 'sagittal', '3d'].forEach((id) => (engine.getViewport(id) as any)?.resetCamera());
+        engine.render();
+      });
     });
     vp.addEventListener('pointerdown', () => {
       document.querySelectorAll('.vp').forEach((x) => x.classList.remove('active'));
@@ -169,10 +297,11 @@ function wireUI() {
 
   const keys: Record<string, string> = { w: 'WindowLevel', c: 'Crosshairs', m: 'Pan', z: 'Zoom', d: 'Length', a: 'Angle', v: 'Probe' };
   window.addEventListener('keydown', (e) => {
-    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (keys[k]) selectTool(keys[k]);
-    if (k === 'r') resetViews();
+    if (k === 'r') $('btn-reset').click();
   });
 
   // Arrastrar y soltar (navegador)
@@ -254,6 +383,7 @@ function showPatient(s: StudyInfo) {
 }
 
 async function loadSeries(series: SeriesInfo) {
+  if (pano?.isActive()) pano.exit();
   setLoading('Preparando volumen…', 0);
   if (currentVolumeId) {
     try { cache.removeVolumeLoadObject(currentVolumeId); } catch { /* ignore */ }
@@ -273,10 +403,15 @@ async function loadSeries(series: SeriesInfo) {
   });
   eventTarget.removeEventListener(Enums.Events.IMAGE_LOADED, onImg);
 
-  computeRange(volume);
-  thr3D = estimateBoneThreshold(volume);
-  baseVOI = initialVOI(volume, series.imageIds[0]);
-  MPR_IDS.forEach((id) => (engine.getViewport(id) as any).setProperties({ voiRange: baseVOI }));
+  // Estadística del volumen: base del contraste automático, del 3D y de la panorámica
+  const data = volume.voxelManager?.getCompleteScalarDataArray?.() ?? volume.getScalarData?.();
+  stats = computeStats(data);
+  geom = geomFromVolume(volume, data, stats.min);
+  thr3D = stats.hu ? Math.max(300, Math.min(700, stats.p(0.9))) : stats.p(0.88);
+  pano?.reset();
+
+  ($('wl-preset') as HTMLSelectElement).value = 'auto';
+  setVOI(presetVOI('auto', stats));
 
   await setVolumesForViewports(engine, [{ volumeId }], ['3d']);
   apply3DPreset(($('preset-3d') as HTMLSelectElement).value);
@@ -284,72 +419,23 @@ async function loadSeries(series: SeriesInfo) {
   $('empty').classList.add('hidden');
   setLoading(null);
   resetViews();
-  toast(`${total} cortes cargados. Rueda: recorrer · botón derecho: zoom · rueda presionada: mover · doble clic: ampliar vista`, 6000);
-}
-
-function computeRange(volume: any) {
-  try {
-    const data = volume.voxelManager?.getCompleteScalarDataArray?.() ?? volume.getScalarData?.();
-    if (!data) return;
-    let min = Infinity, max = -Infinity;
-    const step = Math.max(1, Math.floor(data.length / 2_000_000));
-    for (let i = 0; i < data.length; i += step) { const x = data[i]; if (x < min) min = x; if (x > max) max = x; }
-    dataRange = { min, max };
-  } catch { dataRange = null; }
-}
-
-function initialVOI(_volume: any, firstId: string) {
-  try {
-    const m: any = metaData.get('voiLutModule', firstId);
-    const wc = Array.isArray(m?.windowCenter) ? m.windowCenter[0] : m?.windowCenter;
-    const ww = Array.isArray(m?.windowWidth) ? m.windowWidth[0] : m?.windowWidth;
-    if (Number.isFinite(wc) && Number.isFinite(ww) && ww > 1) return { lower: wc - ww / 2, upper: wc + ww / 2 };
-  } catch { /* sin ventana en el archivo */ }
-  if (dataRange) {
-    const span = dataRange.max - dataRange.min;
-    return { lower: dataRange.min + span * 0.12, upper: dataRange.max - span * 0.08 };
-  }
-  return { lower: -500, upper: 2500 };
-}
-
-function applyPreset(p: string) {
-  if (!currentVolumeId || !p) return;
-  let r = baseVOI!;
-  const hu = !dataRange || dataRange.min < -200; // datos en escala tipo HU
-  if (p === 'dental') r = hu ? { lower: -600, upper: 3400 } : r;
-  if (p === 'bone') r = hu ? { lower: -300, upper: 1900 } : r;
-  if (p === 'soft') r = hu ? { lower: -160, upper: 240 } : r;
-  if (p === 'auto') r = baseVOI!;
-  MPR_IDS.forEach((id) => (engine.getViewport(id) as any).setProperties({ voiRange: r }));
-  engine.render();
+  // Cornerstone termina de dibujar de forma asíncrona: se vuelve a fijar nuestra ventana
+  setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 250);
+  setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 900);
+  toast(`${total} cortes cargados. Rueda: recorrer cortes · doble clic: ampliar una vista · botón "Panorámica": reconstrucción panorámica`, 6500);
 }
 
 let preset3D = 'Dental';
 let thr3D = 400;
 
-/** Umbral inicial para hueso/dientes: percentil alto del volumen (sirve con y sin HU). */
-function estimateBoneThreshold(volume: any) {
-  try {
-    const data = volume.voxelManager?.getCompleteScalarDataArray?.() ?? volume.getScalarData?.();
-    const step = Math.max(1, Math.floor(data.length / 400_000));
-    const sample: number[] = [];
-    for (let i = 0; i < data.length; i += step) sample.push(data[i]);
-    sample.sort((a, b) => a - b);
-    const p = (q: number) => sample[Math.min(sample.length - 1, Math.floor(q * sample.length))];
-    const hu = p(0.02) < -500;
-    // en HU el hueso cortical parte ~400; si no hay HU se usa el percentil 88
-    return hu ? Math.max(300, Math.min(700, p(0.9))) : p(0.88);
-  } catch { return 400; }
-}
-
 function dentalTF(vp: any, thr: number) {
   const actor = vp?.getDefaultActor?.()?.actor;
-  if (!actor) return;
+  if (!actor || !stats) return;
   const prop = actor.getProperty();
   const c = prop.getRGBTransferFunction(0);
   const o = prop.getScalarOpacity(0);
-  const span = dataRange ? Math.max(500, (dataRange.max - thr)) : 2500;
-  const lo = dataRange?.min ?? -1000, hi = dataRange?.max ?? 4000;
+  const span = Math.max(500, stats.max - thr);
+  const lo = stats.min, hi = stats.max;
   c.removeAllPoints();
   c.addRGBPoint(lo, 0, 0, 0);
   c.addRGBPoint(thr, 0.55, 0.27, 0.16);
@@ -408,8 +494,8 @@ function resetViews() {
   MPR_IDS.forEach((id) => {
     const vp: any = engine.getViewport(id);
     vp.resetCamera();
-    if (baseVOI) vp.setProperties({ voiRange: baseVOI });
   });
+  if (stats) setVOI(curVOI); // resetCamera puede devolver la ventana por defecto de Cornerstone
   const v3: any = engine.getViewport('3d');
   v3.resetCamera();
   const cam = v3.getCamera();
@@ -426,15 +512,19 @@ function screenshot() {
   const canvas = active?.querySelector('canvas') as HTMLCanvasElement | null;
   if (!canvas) return;
   engine.render();
-  requestAnimationFrame(() => {
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = `ABA3D-captura-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
-    a.click();
+  requestAnimationFrame(async () => {
+    const name = `ABA3D-captura-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+    const where = await saveCanvasPNG(canvas, name);
+    toast(where ? `Captura guardada en: ${where}` : 'No se pudo guardar la captura.', 5000);
   });
 }
 
-(window as any).__aba3d = { getRenderingEngine, openFiles, selectTool, applyPreset, get preset3D() { return preset3D; } };
+(window as any).__aba3d = {
+  csTools, getRenderingEngine, openFiles, selectTool, applyPreset,
+  get preset3D() { return preset3D; },
+  get stats() { return stats; }, get geom() { return geom; }, get voi() { return curVOI; },
+  get pano() { return pano; },
+};
 
 boot().catch((e) => {
   console.error(e);

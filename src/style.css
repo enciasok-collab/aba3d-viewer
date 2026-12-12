@@ -7,14 +7,17 @@
   --muted: #84979f;
   --accent: #2ec4b6;
   --accent-2: #1b6f8a;
+  --warm: #e9c46a;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+body { display: flex; flex-direction: column; }
+.hidden { display: none !important; }
 
 #topbar {
-  height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 12px;
+  flex: none; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
   background: var(--panel); border-bottom: 1px solid var(--line); user-select: none;
 }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 170px; }
@@ -31,31 +34,85 @@ button, select {
 button:hover, select:hover { border-color: var(--accent-2); }
 button.active { background: var(--accent-2); border-color: var(--accent); color: #fff; }
 button.primary { background: var(--accent); color: #06262a; border-color: var(--accent); font-weight: 600; }
+button.accent { background: #1f3a46; border-color: var(--accent); color: #bff3ee; font-weight: 600; }
+body.pano-mode #btn-pano { background: var(--accent-2); color: #fff; }
 button:disabled { opacity: .45; cursor: default; }
 
 .patient { margin-left: auto; text-align: right; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .patient b { color: var(--text); font-size: 13px; }
 
+#subbar {
+  flex: none; min-height: 38px; display: flex; align-items: center; gap: 18px; padding: 4px 12px;
+  background: #0f1a20; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); user-select: none;
+}
+#hint { margin-left: auto; color: var(--warm); text-align: right; font-size: 12.5px; }
+
+.slider { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.slider input[type=range] { width: 110px; accent-color: var(--accent); }
+.slider select { padding: 3px 6px; font-size: 12.5px; }
+.slider .val { color: var(--text); min-width: 54px; }
+
+#panobar {
+  flex: none; padding: 6px 12px 8px; background: #10222b; border-bottom: 2px solid var(--accent-2);
+  font-size: 12.5px; user-select: none;
+}
+.pb-steps { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; color: var(--text); margin-bottom: 6px; line-height: 1.4; }
+.pb-steps b { color: var(--accent); }
+.pb-steps #pano-step { color: var(--warm); }
+.pb-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.sep { width: 1px; height: 22px; background: var(--line); }
+
+#stage { position: relative; flex: 1 1 auto; min-height: 0; }
 #grid {
-  position: absolute; top: 52px; left: 0; right: 0; bottom: 0;
+  position: absolute; inset: 0;
   display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; background: var(--line);
 }
 #grid.single { grid-template-columns: 1fr; grid-template-rows: 1fr; }
 #grid.single .vp:not(.max) { display: none; }
-.vp { position: relative; background: #000; overflow: hidden; }
+.pano-only { display: none; }
+
+#grid.pano { grid-template-columns: 40% 1fr; grid-template-rows: 55% 1fr; }
+#grid.pano #sec-axial { grid-column: 1; grid-row: 1; }
+#grid.pano #sec-pano { display: block; grid-column: 2; grid-row: 1; }
+#grid.pano #sec-xsec { display: block; grid-column: 1 / span 2; grid-row: 2; }
+#grid.pano #sec-coronal, #grid.pano #sec-sagittal, #grid.pano #sec-3d { display: none; }
+
+.vp { position: relative; background: #000; overflow: hidden; min-width: 0; min-height: 0; }
 .vp::before {
   content: attr(data-label); position: absolute; top: 6px; left: 8px; z-index: 5;
-  font-size: 12px; color: var(--accent); pointer-events: none; font-weight: 600;
+  font-size: 12px; color: var(--accent); pointer-events: none; font-weight: 600; text-shadow: 0 0 4px #000;
 }
 .vp.active { outline: 1px solid var(--accent); outline-offset: -1px; }
 .vp-el { position: absolute; inset: 0; }
+/* Nitidez en las vistas MPR (el valor del filtro lo cambia el control "Nitidez") */
+body.sharp #vp-axial canvas, body.sharp #vp-coronal canvas, body.sharp #vp-sagittal canvas { filter: url(#sharpen); }
+.ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; overflow: visible; }
+.banner {
+  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 6; pointer-events: none;
+  background: rgba(15, 34, 43, .92); border: 1px solid var(--accent-2); border-radius: 8px;
+  padding: 8px 12px; font-size: 13px; line-height: 1.4; color: #e8f4f6;
+}
+.banner b { color: var(--warm); }
+
 .vp-tools { position: absolute; right: 8px; top: 6px; z-index: 6; display: flex; gap: 6px; align-items: center; font-size: 12px; }
 .vp-tools select { padding: 3px 6px; font-size: 12px; }
-.slider { display: flex; align-items: center; gap: 4px; color: var(--muted); }
-.slider input { width: 110px; }
+.vp-tools .slider input { width: 110px; }
 
-.overlay { position: fixed; inset: 0; top: 52px; display: flex; align-items: center; justify-content: center; background: rgba(5, 10, 13, .82); z-index: 50; }
-.overlay.hidden, .hidden { display: none !important; }
+#pano-host { position: absolute; inset: 22px 6px 6px 6px; display: flex; align-items: center; justify-content: center; }
+#pano-wrap { position: relative; }
+#pano-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#pano-ov { cursor: crosshair; }
+#pano-host .banner { position: static; max-width: 460px; text-align: center; }
+#xsec-strip { position: absolute; inset: 22px 6px 6px 6px; display: flex; gap: 6px; }
+.xs-item { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.xs-label { font-size: 12px; color: var(--muted); height: 18px; line-height: 18px; white-space: nowrap; }
+.xs-item.cur .xs-label { color: var(--warm); font-weight: 600; }
+.xs-box { position: relative; flex: none; background: #000; border: 1px solid #1c2c34; }
+.xs-item.cur .xs-box { border-color: var(--warm); }
+.xs-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.xs-box .ov-c { cursor: crosshair; }
+
+.overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5, 10, 13, .82); z-index: 50; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 28px 34px; text-align: center; min-width: 360px; max-width: 560px; }
 .card h1 { margin: 10px 0 6px; font-size: 22px; }
 .card h2 { margin: 0 0 14px; font-size: 17px; }
@@ -71,5 +128,6 @@ button:disabled { opacity: .45; cursor: default; }
 
 #toast {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 60;
-  background: var(--panel-2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 8px; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--accent-2); padding: 10px 16px; border-radius: 8px; font-size: 14px;
+  max-width: 80vw; text-align: center;
 }

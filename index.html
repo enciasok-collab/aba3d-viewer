@@ -7,6 +7,13 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
 </head>
 <body>
+  <!-- Filtro de nitidez para las vistas MPR -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="sharpen" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feConvolveMatrix id="sharpen-k" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true" />
+    </filter>
+  </svg>
+
   <header id="topbar">
     <div class="brand">
       <img src="./icon.svg" alt="" class="logo" />
@@ -17,10 +24,11 @@
     <div class="group">
       <button id="btn-open" class="primary" title="Abrir carpeta con el estudio DICOM">Abrir estudio</button>
       <input id="input-folder" type="file" webkitdirectory multiple hidden />
+      <button id="btn-pano" class="accent" title="Reconstrucción panorámica y cortes transversales">Panorámica</button>
     </div>
 
     <div class="group tools" id="toolbar">
-      <button data-tool="WindowLevel" class="active" title="Brillo y contraste (W)">Contraste</button>
+      <button data-tool="WindowLevel" class="active" title="Brillo y contraste con el mouse (W)">Contraste</button>
       <button data-tool="Crosshairs" title="Cruz de referencia entre planos (C)">Cruz</button>
       <button data-tool="Pan" title="Mover imagen (M)">Mover</button>
       <button data-tool="Zoom" title="Zoom (Z)">Zoom</button>
@@ -30,60 +38,115 @@
     </div>
 
     <div class="group">
-      <select id="wl-preset" title="Preajuste de ventana">
-        <option value="">Ventana…</option>
-        <option value="dental">Dental</option>
-        <option value="bone">Hueso</option>
-        <option value="soft">Tejido blando</option>
-        <option value="auto">Automática</option>
-      </select>
       <button id="btn-clear" title="Borrar mediciones">Borrar medidas</button>
-      <button id="btn-reset" title="Restablecer vistas (R)">Restablecer</button>
+      <button id="btn-reset" title="Restablecer vistas y contraste (R)">Restablecer</button>
       <button id="btn-shot" title="Guardar captura de la vista activa">Captura</button>
     </div>
 
     <div class="patient" id="patient-info"></div>
   </header>
 
-  <main id="grid">
-    <section class="vp" data-label="Axial"><div class="vp-el" id="vp-axial"></div></section>
-    <section class="vp" data-label="Coronal"><div class="vp-el" id="vp-coronal"></div></section>
-    <section class="vp" data-label="Sagital"><div class="vp-el" id="vp-sagittal"></div></section>
-    <section class="vp" data-label="3D">
-      <div class="vp-el" id="vp-3d"></div>
-      <div class="vp-tools">
-        <select id="preset-3d" title="Tipo de render 3D">
-          <option value="Dental">Dental</option>
-          <option value="CT-Bone">Hueso (TC médica)</option>
-          <option value="CT-Bones">Hueso (alto contraste)</option>
-          <option value="CT-MIP">MIP</option>
-          <option value="CT-Soft-Tissue">Tejido blando</option>
-        </select>
-        <label class="slider" title="Umbral 3D">Umbral <input id="shift-3d" type="range" min="-1500" max="1500" step="10" value="0" /></label>
+  <div id="subbar">
+    <label class="slider" title="Preajuste de ventana">
+      Ventana
+      <select id="wl-preset">
+        <option value="auto">Automática</option>
+        <option value="dental">Dental</option>
+        <option value="bone">Hueso</option>
+        <option value="soft">Tejido blando</option>
+      </select>
+    </label>
+    <label class="slider" title="Brillo">Brillo <input id="sl-bright" type="range" min="0" max="1000" value="500" /></label>
+    <label class="slider" title="Contraste">Contraste <input id="sl-contrast" type="range" min="0" max="1000" value="500" /></label>
+    <label class="slider" title="Nitidez: realza los bordes">Nitidez <input id="sl-sharp" type="range" min="0" max="100" value="35" /></label>
+    <div id="hint"></div>
+  </div>
+
+  <div id="panobar" class="hidden">
+    <div class="pb-steps">
+      <div><b>Reconstrucción panorámica.</b> <span id="pano-step"></span></div>
+      <button id="pano-exit" class="primary">Volver a las vistas</button>
+    </div>
+    <div class="pb-row">
+      <label class="slider" title="Altura del corte axial donde se traza la curva">Corte axial
+        <input id="pano-slice" type="range" min="0" max="100" value="50" />
+        <span id="pano-slice-v" class="val"></span>
+      </label>
+      <button id="pano-undo" title="Quitar el último punto (Ctrl+Z)">Deshacer punto</button>
+      <button id="pano-clear" title="Borrar la curva">Borrar curva</button>
+      <span class="sep"></span>
+      <label class="slider" title="Grosor de la panorámica">Grosor
+        <input id="pano-thick" type="range" min="1" max="40" value="10" />
+        <span id="pano-thick-v" class="val">10 mm</span>
+      </label>
+      <label class="slider">Imagen
+        <select id="pano-mode"><option value="avg">Panorámica (promedio)</option><option value="max">MIP</option></select>
+      </label>
+      <label class="slider">Cortes cada
+        <select id="pano-xstep"><option value="1">1 mm</option><option value="2" selected>2 mm</option><option value="3">3 mm</option><option value="4">4 mm</option></select>
+      </label>
+      <span class="sep"></span>
+      <button id="pano-measure" title="Medir distancias sobre la panorámica y los cortes (clic y clic)">Medir</button>
+      <button id="pano-save" title="Guardar la panorámica como imagen PNG">Guardar panorámica</button>
+    </div>
+  </div>
+
+  <div id="stage">
+    <main id="grid">
+      <section class="vp" id="sec-axial" data-label="Axial">
+        <div class="vp-el" id="vp-axial"></div>
+        <svg id="axial-ov" class="ov"></svg>
+        <div id="axial-banner" class="banner hidden"></div>
+      </section>
+      <section class="vp" id="sec-coronal" data-label="Coronal"><div class="vp-el" id="vp-coronal"></div></section>
+      <section class="vp" id="sec-sagittal" data-label="Sagital"><div class="vp-el" id="vp-sagittal"></div></section>
+      <section class="vp" id="sec-3d" data-label="3D">
+        <div class="vp-el" id="vp-3d"></div>
+        <div class="vp-tools">
+          <select id="preset-3d" title="Tipo de render 3D">
+            <option value="Dental">Dental</option>
+            <option value="CT-Bone">Hueso (TC médica)</option>
+            <option value="CT-MIP">MIP</option>
+            <option value="CT-Soft-Tissue">Tejido blando</option>
+          </select>
+          <label class="slider" title="Umbral 3D">Umbral <input id="shift-3d" type="range" min="-1500" max="1500" step="10" value="0" /></label>
+        </div>
+      </section>
+      <section class="vp pano-only" id="sec-pano" data-label="Panorámica">
+        <div id="pano-host">
+          <div id="pano-wrap">
+            <canvas id="pano-canvas"></canvas>
+            <canvas id="pano-ov" class="ov-c"></canvas>
+          </div>
+          <div id="pano-empty" class="banner">Marca al menos 2 puntos sobre el arco en el corte axial (izquierda) y aquí aparecerá la panorámica.</div>
+        </div>
+      </section>
+      <section class="vp pano-only" id="sec-xsec" data-label="Cortes transversales (V = vestibular · L = lingual/palatino)">
+        <div id="xsec-strip"></div>
+      </section>
+    </main>
+
+    <div id="empty" class="overlay">
+      <div class="card">
+        <img src="./icon.svg" alt="" class="logo-lg" />
+        <h1>ABA3D Visor CBCT</h1>
+        <p>Arrastre aquí la carpeta del estudio o presione <b>Abrir estudio</b>.</p>
+        <button id="btn-open-2" class="primary">Abrir estudio</button>
       </div>
-    </section>
-  </main>
-
-  <div id="empty" class="overlay">
-    <div class="card">
-      <img src="./icon.svg" alt="" class="logo-lg" />
-      <h1>ABA3D Visor CBCT</h1>
-      <p>Arrastre aquí la carpeta del estudio o presione <b>Abrir estudio</b>.</p>
-      <button id="btn-open-2" class="primary">Abrir estudio</button>
     </div>
-  </div>
 
-  <div id="loading" class="overlay hidden">
-    <div class="card">
-      <p id="loading-text">Cargando…</p>
-      <div class="bar"><div id="loading-bar"></div></div>
+    <div id="loading" class="overlay hidden">
+      <div class="card">
+        <p id="loading-text">Cargando…</p>
+        <div class="bar"><div id="loading-bar"></div></div>
+      </div>
     </div>
-  </div>
 
-  <div id="series-picker" class="overlay hidden">
-    <div class="card">
-      <h2>El estudio tiene varias series</h2>
-      <ul id="series-list"></ul>
+    <div id="series-picker" class="overlay hidden">
+      <div class="card">
+        <h2>El estudio tiene varias series</h2>
+        <ul id="series-list"></ul>
+      </div>
     </div>
   </div>
 

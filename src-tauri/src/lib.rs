@@ -6,8 +6,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::ipc::Response;
-use tauri::State;
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{AppHandle, Manager, State};
 
 /// Rutas que el usuario (o el modo pendrive) autorizó leer en esta sesión.
 #[derive(Default)]
@@ -123,11 +123,36 @@ fn read_file(path: String, allowed: State<Allowed>) -> Result<Response, String> 
     fs::read(&p).map(Response::new).map_err(|e| e.to_string())
 }
 
+/// Guarda una imagen PNG en la carpeta Descargas y devuelve la ruta completa.
+#[tauri::command]
+fn save_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("datos no válidos".into());
+    };
+    let raw = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("ABA3D-imagen.png");
+    // solo letras, números y . _ -  (sin rutas)
+    let mut name: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    if !name.to_lowercase().ends_with(".png") {
+        name.push_str(".png");
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = dir.join(&name);
+    fs::write(&path, data).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(Allowed::default())
-        .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file])
+        .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file, save_image])
         .run(tauri::generate_context!())
         .expect("error al iniciar ABA3D Viewer");
 }
