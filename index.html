@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ABA3D Viewer</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">
+      <img src="./icon.svg" alt="" class="logo" />
+      <span class="brand-name">ABA3D</span>
+      <span class="brand-sub">Visor CBCT</span>
+    </div>
+
+    <div class="group">
+      <button id="btn-open" class="primary" title="Abrir carpeta con el estudio DICOM">Abrir estudio</button>
+      <input id="input-folder" type="file" webkitdirectory multiple hidden />
+    </div>
+
+    <div class="group tools" id="toolbar">
+      <button data-tool="WindowLevel" class="active" title="Brillo y contraste (W)">Contraste</button>
+      <button data-tool="Crosshairs" title="Cruz de referencia entre planos (C)">Cruz</button>
+      <button data-tool="Pan" title="Mover imagen (M)">Mover</button>
+      <button data-tool="Zoom" title="Zoom (Z)">Zoom</button>
+      <button data-tool="Length" title="Medir distancia en mm (D)">Distancia</button>
+      <button data-tool="Angle" title="Medir ángulo (A)">Ángulo</button>
+      <button data-tool="Probe" title="Valor de densidad en un punto (V)">Densidad</button>
+    </div>
+
+    <div class="group">
+      <select id="wl-preset" title="Preajuste de ventana">
+        <option value="">Ventana…</option>
+        <option value="dental">Dental</option>
+        <option value="bone">Hueso</option>
+        <option value="soft">Tejido blando</option>
+        <option value="auto">Automática</option>
+      </select>
+      <button id="btn-clear" title="Borrar mediciones">Borrar medidas</button>
+      <button id="btn-reset" title="Restablecer vistas (R)">Restablecer</button>
+      <button id="btn-shot" title="Guardar captura de la vista activa">Captura</button>
+    </div>
+
+    <div class="patient" id="patient-info"></div>
+  </header>
+
+  <main id="grid">
+    <section class="vp" data-label="Axial"><div class="vp-el" id="vp-axial"></div></section>
+    <section class="vp" data-label="Coronal"><div class="vp-el" id="vp-coronal"></div></section>
+    <section class="vp" data-label="Sagital"><div class="vp-el" id="vp-sagittal"></div></section>
+    <section class="vp" data-label="3D">
+      <div class="vp-el" id="vp-3d"></div>
+      <div class="vp-tools">
+        <select id="preset-3d" title="Tipo de render 3D">
+          <option value="Dental">Dental</option>
+          <option value="CT-Bone">Hueso (TC médica)</option>
+          <option value="CT-Bones">Hueso (alto contraste)</option>
+          <option value="CT-MIP">MIP</option>
+          <option value="CT-Soft-Tissue">Tejido blando</option>
+        </select>
+        <label class="slider" title="Umbral 3D">Umbral <input id="shift-3d" type="range" min="-1500" max="1500" step="10" value="0" /></label>
+      </div>
+    </section>
+  </main>
+
+  <div id="empty" class="overlay">
+    <div class="card">
+      <img src="./icon.svg" alt="" class="logo-lg" />
+      <h1>ABA3D Visor CBCT</h1>
+      <p>Arrastre aquí la carpeta del estudio o presione <b>Abrir estudio</b>.</p>
+      <button id="btn-open-2" class="primary">Abrir estudio</button>
+    </div>
+  </div>
+
+  <div id="loading" class="overlay hidden">
+    <div class="card">
+      <p id="loading-text">Cargando…</p>
+      <div class="bar"><div id="loading-bar"></div></div>
+    </div>
+  </div>
+
+  <div id="series-picker" class="overlay hidden">
+    <div class="card">
+      <h2>El estudio tiene varias series</h2>
+      <ul id="series-list"></ul>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

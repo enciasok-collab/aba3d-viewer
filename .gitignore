@@ -1,0 +1,12 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+
+# Nunca subir estudios de pacientes ni datos de prueba
+*.dcm
+*.DCM
+DICOMDIR
+testdata/
+estudios/
