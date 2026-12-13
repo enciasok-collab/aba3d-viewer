@@ -75,3 +75,12 @@ export async function quitApp() {
   if (isDesktop) { try { await invoke('exit_app'); return; } catch (e) { console.warn(e); } }
   window.close();
 }
+
+/** Guarda el diagnóstico como texto en Descargas (solo escritorio). */
+export async function saveDiagnostic(text: string): Promise<string | null> {
+  if (!isDesktop) return null;
+  try {
+    const buf = new TextEncoder().encode(text).buffer;
+    return await invoke<string>('save_text', buf as any, { headers: { 'x-name': 'd' } } as any);
+  } catch (e) { console.warn('save_text', e); return null; }
+}

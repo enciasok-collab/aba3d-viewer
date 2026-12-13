@@ -78,8 +78,11 @@ fn autoload_paths(allowed: State<Allowed>) -> Vec<String> {
             }
         }
     }
-    if roots.is_empty() {
+    if roots.is_empty() && dir.join("DICOMDIR").is_file() {
         roots.push(dir.clone());
+    }
+    if roots.is_empty() {
+        return vec![];
     }
     let mut files = vec![];
     for r in &roots {
@@ -115,6 +118,18 @@ fn expand_paths(paths: Vec<String>, allowed: State<Allowed>) -> Vec<String> {
         })
         .map(|p| p.to_string_lossy().to_string())
         .collect()
+}
+
+/// Guarda un texto de diagnóstico en Descargas (ABA3D-diagnostico.txt).
+#[tauri::command]
+fn save_text(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("datos no válidos".into());
+    };
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = dir.join("ABA3D-diagnostico.txt");
+    fs::write(&path, data).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().to_string())
 }
 
 /// Cierra el programa.
@@ -163,7 +178,7 @@ fn save_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(Allowed::default())
-        .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file, save_image, exit_app])
+        .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file, save_image, save_text, exit_app])
         .run(tauri::generate_context!())
         .expect("error al iniciar ABA3D Viewer");
 }

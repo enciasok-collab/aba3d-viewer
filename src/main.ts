@@ -5,7 +5,7 @@ import {
 import * as csTools from '@cornerstonejs/tools';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { readStudy, formatDate, type StudyInfo, type SeriesInfo } from './loader';
-import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG, quitApp } from './native';
+import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG, quitApp, saveDiagnostic } from './native';
 import { expandZips } from './zip';
 import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type PresetName } from './voi';
 import { geomFromVolume, type Geom } from './pano';
@@ -250,7 +250,16 @@ function wireUI() {
   const zin = $('input-zip') as HTMLInputElement;
   $('btn-zip').onclick = () => zin.click();
   $('btn-zip-2').onclick = () => zin.click();
-  $('btn-diag').onclick = () => showError('DIAGNÓSTICO\n' + diag());
+  $('btn-diag').onclick = async () => {
+    let t = '';
+    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.2.2\n(error al reunir datos: ' + (e?.message || e) + ')'; }
+    const path = await saveDiagnostic(t);
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:99999;max-width:720px;background:#2a1a1f;border:1px solid #c0485c;border-radius:8px;padding:14px 16px;color:#ffd9de;font:13px/1.45 sans-serif;white-space:pre-wrap';
+    box.textContent = 'DIAGNÓSTICO\n' + t + (path ? '\n\nGuardado en: ' + path : '') + '\n\n(clic para cerrar)';
+    box.onclick = () => box.remove();
+    document.body.appendChild(box);
+  };
   zin.onchange = () => { if (zin.files?.length) openFiles(Array.from(zin.files)); zin.value = ''; };
   $('btn-quit').onclick = () => quitApp();
   $('err-close').onclick = () => $('errbox').classList.add('hidden');
@@ -449,6 +458,7 @@ async function loadSeries(series: SeriesInfo) {
   setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 900);
   MPR_IDS.concat(['3d']).forEach((id) => setTimeout(() => probe(id), 1500));
   // Autocomprobación: si el corte axial sigue negro, se prueba con la ventana completa y se avisa
+  setTimeout(() => { try { saveDiagnostic(diag()); } catch { /* ignore */ } }, 3000);
   setTimeout(() => {
     if (!stats || (lastBright['axial'] ?? 99) >= 2) return;
     setVOI({ lower: stats.min, upper: stats.max });
@@ -476,7 +486,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.2.1'];
+  const L: string[] = ['ABA3D 0.2.2'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');
@@ -497,6 +507,7 @@ function diag(volume?: any, series?: SeriesInfo): string {
 }
 
 function showError(msg: string) {
+  try { saveDiagnostic(msg + '\n' + diag()); } catch { /* ignore */ }
   $('errtxt').textContent = msg + (msg.includes('GPU:') ? '' : '\n' + diag());
   $('errbox').classList.remove('hidden');
 }
