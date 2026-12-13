@@ -7,7 +7,7 @@ Visor de tomografía dental (CBCT) de ABA3D para Windows. Abre una carpeta con u
 - **Abrir estudio**: elige la carpeta del estudio o arrástrala sobre la ventana.
 - **Rueda del mouse**: recorre los cortes. **Botón derecho**: zoom. **Rueda presionada**: mover.
 - **Doble clic** en una vista: ampliarla o restaurarla.
-- Atajos: `W` contraste, `C` cruz, `M` mover, `Z` zoom, `D` distancia, `L` distancia continua (doble clic termina), `A` ángulo, `V` densidad, `R` restablecer.
+- Atajos: `W` contraste, `C` cruz, `M` mover, `Z` zoom, `D` distancia, `L` distancia continua (doble clic termina), `G` rotar corte, `A` ángulo, `V` densidad, `R` restablecer.
 
 ### Archivo de exámenes (C:\DATA)
 

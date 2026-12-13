@@ -19,7 +19,7 @@ import { dataFiles } from './native';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
-  CrosshairsTool, TrackballRotateTool, OrientationMarkerTool, Enums: TEnums,
+  CrosshairsTool, TrackballRotateTool, OrientationMarkerTool, PlanarRotateTool, Enums: TEnums,
 } = csTools as any;
 const { MouseBindings } = TEnums;
 
@@ -40,6 +40,7 @@ const HINTS: Record<string, string> = {
   Zoom: 'Zoom: arrastra hacia arriba/abajo con el botón izquierdo (o rueda presionada = mover, botón derecho = zoom).',
   Length: 'Distancia lineal: clic en el punto inicial y clic en el punto final (o arrastra). Úsala en Axial, Coronal o Sagital.',
   Polyline: 'Distancia continua: clic en cada punto; la línea gira en cada clic. Doble clic (o Enter) para terminar.',
+  PlanarRotate: 'Rotar: arrastra sobre un corte (Sagital, Coronal o Axial) para girar la imagen y dejar vertical el eje del diente. Las medidas siguen en mm reales. R = restablecer.',
   Angle: 'Ángulo: clic en el primer punto, clic en el vértice y clic en el tercer punto.',
   Probe: 'Densidad: haz clic en un punto de la imagen (Axial, Coronal o Sagital).',
 };
@@ -83,7 +84,7 @@ async function boot() {
   csTools.init();
 
   [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool, CrosshairsTool,
-    TrackballRotateTool, OrientationMarkerTool, PolylineTool].forEach((T) => T && csTools.addTool(T));
+    TrackballRotateTool, OrientationMarkerTool, PolylineTool, PlanarRotateTool].forEach((T) => T && csTools.addTool(T));
 
   engine = new RenderingEngine(RE_ID);
   engine.setViewports([
@@ -106,7 +107,7 @@ async function boot() {
   // Grupo MPR
   const mpr = ToolGroupManager.createToolGroup(MPR_GROUP);
   MPR_IDS.forEach((id) => mpr.addViewport(id, RE_ID));
-  ['WindowLevel', 'Pan', 'Zoom', 'StackScroll', 'Length', 'Polyline', 'Angle', 'Probe'].forEach((n) => mpr.addTool(n));
+  ['WindowLevel', 'Pan', 'Zoom', 'StackScroll', 'Length', 'Polyline', 'Angle', 'Probe', 'PlanarRotate'].forEach((n) => mpr.addTool(n));
   mpr.addTool('Crosshairs', {
     getReferenceLineColor: (vpId: string) => ({ axial: '#e9c46a', coronal: '#2ec4b6', sagittal: '#e76f51' } as any)[vpId] || '#fff',
     getReferenceLineControllable: () => true,
@@ -200,6 +201,7 @@ function applyTool(name: string) {
   mpr.setToolDisabled('Crosshairs');
   finishPolyline();
   ['WindowLevel', 'Length', 'Polyline', 'Angle', 'Probe'].forEach((n) => mpr.setToolPassive(n));
+  mpr.setToolDisabled('PlanarRotate');
   mpr.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
   mpr.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }] });
   if (name === 'none') return;
@@ -546,7 +548,7 @@ function wireUI() {
     });
   });
 
-  const keys: Record<string, string> = { w: 'WindowLevel', c: 'Crosshairs', m: 'Pan', z: 'Zoom', d: 'Length', l: 'Polyline', a: 'Angle', v: 'Probe' };
+  const keys: Record<string, string> = { w: 'WindowLevel', c: 'Crosshairs', m: 'Pan', z: 'Zoom', d: 'Length', l: 'Polyline', g: 'PlanarRotate', a: 'Angle', v: 'Probe' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
