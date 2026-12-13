@@ -16,7 +16,7 @@ import { look, rgbPoints, mapName } from './look';
 import { PolylineTool } from './polyline';
 import { initExams, findExisting, saveCopy, restoreMeasurements, saveMeasurements, setSession, dataEnabled, dataRoot, askChoice, examKey } from './exams';
 import { dataFiles } from './native';
-import { reduceMetal, metalThreshold } from './mar';
+import { reduceMetal, metalThreshold, denseThreshold } from './mar';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -461,7 +461,7 @@ function wireUI() {
   $('btn-zip-2').onclick = () => zin.click();
   $('btn-diag').onclick = async () => {
     let t = '';
-    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.7.1\n(error al reunir datos: ' + (e?.message || e) + ')'; }
+    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.7.2\n(error al reunir datos: ' + (e?.message || e) + ')'; }
     const path = await saveDiagnostic(t);
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:99999;max-width:720px;background:#2a1a1f;border:1px solid #c0485c;border-radius:8px;padding:14px 16px;color:#ffd9de;font:13px/1.45 sans-serif;white-space:pre-wrap';
@@ -737,7 +737,7 @@ async function toggleMar() {
       const data = vol.voxelManager?.getCompleteScalarDataArray?.() ?? vol.getScalarData?.();
       const thr = metalThreshold(stats.min, stats.max, stats.hu);
       setLoading('Reduciendo artefacto de metal…', 0);
-      const r = await reduceMetal(data, vol.dimensions, vol.spacing, thr, (f) => setLoading('Reduciendo artefacto de metal…', f));
+      const r = await reduceMetal(data, vol.dimensions, vol.spacing, thr, denseThreshold(stats.min, stats.max), (f) => setLoading('Reduciendo artefacto de metal…', f));
       setLoading(null);
       if (r.metalVoxels < 30) { toast('No se detectó metal en este estudio.', 4000); return; }
       const id = `aba3d-mar-${Date.now()}`;
@@ -875,7 +875,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.7.1'];
+  const L: string[] = ['ABA3D 0.7.2'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');
