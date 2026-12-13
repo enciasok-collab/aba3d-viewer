@@ -18,7 +18,7 @@
     <div class="brand">
       <img src="./icon.svg" alt="" class="logo" />
       <span class="brand-name">ABA3D</span>
-      <span class="brand-sub">Visor CBCT · v0.3.1</span>
+      <span class="brand-sub">Visor CBCT · v0.3.2</span>
     </div>
 
     <div class="group">
@@ -88,8 +88,8 @@
         <select id="pano-fit" title="Forma de la curva"><option value="ellipse">Curva: elipse</option><option value="spline">Curva: por los puntos</option></select>
         <select id="pano-mode"><option value="avg">Panorámica (promedio)</option><option value="max">MIP</option></select>
       </label>
-      <label class="slider">Cortes cada
-        <select id="pano-xstep"><option value="1">1 mm</option><option value="2" selected>2 mm</option><option value="3">3 mm</option><option value="4">4 mm</option></select>
+      <label class="slider" title="Separación entre cortes transversales">Cortes cada
+        <select id="pano-xstep" title="Distancia entre un corte transversal y el siguiente, a ambos lados de la línea naranja"><option value="1">1 mm</option><option value="2" selected>2 mm</option><option value="4">4 mm</option><option value="6">6 mm</option><option value="8">8 mm</option><option value="10">10 mm</option></select>
       </label>
       <span class="sep"></span>
       <button id="pano-measure" title="Medir distancias sobre la panorámica y los cortes (clic y clic)">Medir</button>

@@ -520,7 +520,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.3.1'];
+  const L: string[] = ['ABA3D 0.3.2'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');

@@ -103,7 +103,7 @@ export function initPano(ctx: PanoCtx) {
     } else {
       const wantE = ($('pano-fit') as HTMLSelectElement).value === 'ellipse';
       const note = wantE ? (curve?.usedEllipse ? ' La curva es una elipse ajustada a tus puntos.' : ' No se pudo ajustar una elipse a estos puntos (¿muy en forma de U?): se usa la curva que pasa por ellos.') : '';
-      step.textContent = 'Curva lista.' + note + ' Haz clic en la panorámica para elegir dónde ver los cortes transversales. Puedes seguir agregando puntos o cambiar el corte axial y rehacer la curva.';
+      step.textContent = 'Curva lista.' + note + ' Haz clic en la panorámica o usa la rueda del mouse (o las flechas ← →) para recorrerla diente a diente. Puedes seguir agregando puntos o cambiar el corte axial y rehacer la curva.';
       banner.classList.add('hidden');
     }
   }
@@ -155,6 +155,9 @@ export function initPano(ctx: PanoCtx) {
       c.strokeStyle = cur ? '#e9c46a' : 'rgba(46,196,182,.75)';
       c.lineWidth = (cur ? 2 : 1) * k;
       c.beginPath(); c.moveTo(x, 0); c.lineTo(x, panoOv.height); c.stroke();
+      c.fillStyle = cur ? '#e9c46a' : '#7ee8dd';
+      c.font = `bold ${13 * k}px sans-serif`; c.textBaseline = 'bottom'; c.textAlign = 'center';
+      c.fillText(String(i + 1), x, panoOv.height - 3 * k);
     });
     c.fillStyle = '#e9c46a';
     c.font = `${13 * k}px sans-serif`;
@@ -193,10 +196,10 @@ export function initPano(ctx: PanoCtx) {
       const ok = g && curve && it.s >= 0 && it.s <= curve.length;
       if (ok) {
         it.plane = buildCross(g!, curve!, it.s, { zMin: zr[0], zMax: zr[1], halfWidth: P.half, pixelMM: pixelMM(g!), thickness: 1 });
-        it.label.textContent = `${it.s.toFixed(1)} mm`;
+        it.label.textContent = `${i + 1} · ${it.s.toFixed(1)} mm`;
       } else {
         it.plane = null;
-        it.label.textContent = curve ? '—' : '';
+        it.label.textContent = curve ? `${i + 1} · —` : '';
       }
     });
     drawXsec();
@@ -269,7 +272,7 @@ export function initPano(ctx: PanoCtx) {
         const b = toC(p.x - p.nx * P.half, p.y - p.ny * P.half);
         const cur = i === Math.floor(N_X / 2);
         out += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${cur ? '#e9c46a' : '#2ec4b6'}" stroke-width="${cur ? 2.5 : 1}" opacity="${cur ? 1 : 0.7}"/>`;
-        if (cur) out += `<text x="${a[0]}" y="${a[1] - 6}" fill="#e9c46a" font-size="12" text-anchor="middle">V</text>`;
+        out += `<text x="${a[0]}" y="${a[1] - 6}" fill="${cur ? '#e9c46a' : '#7ee8dd'}" font-size="${cur ? 14 : 12}" font-weight="bold" text-anchor="middle">${cur ? 'V ' : ''}${i + 1}</text>`;
       });
     }
     ctrl.forEach((q, i) => {
@@ -432,6 +435,22 @@ export function initPano(ctx: PanoCtx) {
     clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => { buildXsec(); drawAxial(); }, 40);
   }
+
+  // rueda del mouse sobre la panorámica o los cortes: recorre el arco (1 mm; con Shift 5 mm)
+  const wheelMove = (e: WheelEvent) => {
+    if (!active || !curve) return;
+    e.preventDefault();
+    const d = (e.shiftKey ? 5 : 1) * (e.deltaY > 0 ? 1 : -1);
+    moveCursor((sCur < 0 ? curve.length / 2 : sCur) + d);
+  };
+  [panoOv, $('sec-pano'), $('sec-xsec')].forEach((el) => el.addEventListener('wheel', wheelMove as any, { passive: false }));
+  window.addEventListener('keydown', (e) => {
+    if (!active || !curve || (e.target as HTMLElement)?.tagName === 'SELECT' || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      moveCursor((sCur < 0 ? curve.length / 2 : sCur) + (e.shiftKey ? 5 : 1) * (e.key === 'ArrowRight' ? 1 : -1));
+    }
+  });
 
   attachMeasure(panoOv, () => panoMeas, () => panoPlane?.pixelMM ?? 0.2, () => drawPanoOv(pendingOf.get(panoOv)),
     (_e, p) => { if (panoPlane) moveCursor(p[0] * panoPlane.pixelMM); });
