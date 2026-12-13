@@ -13,6 +13,7 @@ import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type P
 import { geomFromVolume, type Geom } from './pano';
 import { initPano } from './panoui';
 import { look, rgbPoints, mapName } from './look';
+import { PolylineTool } from './polyline';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -35,7 +36,8 @@ const HINTS: Record<string, string> = {
   Crosshairs: 'Cruz: haz clic en cualquier plano y los otros dos se mueven a ese punto.',
   Pan: 'Mover: arrastra la imagen con el botón izquierdo.',
   Zoom: 'Zoom: arrastra hacia arriba/abajo con el botón izquierdo (o rueda presionada = mover, botón derecho = zoom).',
-  Length: 'Distancia: clic en el punto inicial y clic en el punto final (o arrastra). Úsala en Axial, Coronal o Sagital.',
+  Length: 'Distancia lineal: clic en el punto inicial y clic en el punto final (o arrastra). Úsala en Axial, Coronal o Sagital.',
+  Polyline: 'Distancia continua: clic en cada punto; la línea gira en cada clic. Doble clic (o Enter) para terminar.',
   Angle: 'Ángulo: clic en el primer punto, clic en el vértice y clic en el tercer punto.',
   Probe: 'Densidad: haz clic en un punto de la imagen (Axial, Coronal o Sagital).',
 };
@@ -79,7 +81,7 @@ async function boot() {
   csTools.init();
 
   [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool, CrosshairsTool,
-    TrackballRotateTool, OrientationMarkerTool].forEach((T) => T && csTools.addTool(T));
+    TrackballRotateTool, OrientationMarkerTool, PolylineTool].forEach((T) => T && csTools.addTool(T));
 
   engine = new RenderingEngine(RE_ID);
   engine.setViewports([
@@ -102,7 +104,7 @@ async function boot() {
   // Grupo MPR
   const mpr = ToolGroupManager.createToolGroup(MPR_GROUP);
   MPR_IDS.forEach((id) => mpr.addViewport(id, RE_ID));
-  ['WindowLevel', 'Pan', 'Zoom', 'StackScroll', 'Length', 'Angle', 'Probe'].forEach((n) => mpr.addTool(n));
+  ['WindowLevel', 'Pan', 'Zoom', 'StackScroll', 'Length', 'Polyline', 'Angle', 'Probe'].forEach((n) => mpr.addTool(n));
   mpr.addTool('Crosshairs', {
     getReferenceLineColor: (vpId: string) => ({ axial: '#e9c46a', coronal: '#2ec4b6', sagittal: '#e76f51' } as any)[vpId] || '#fff',
     getReferenceLineControllable: () => true,
@@ -126,7 +128,7 @@ async function boot() {
     const st = e.detail?.annotation?.data?.cachedStats;
     const first: any = st && Object.values(st)[0];
     if (!first) return;
-    if (first.length != null) toast(`Distancia: ${Number(first.length).toFixed(1)} mm`, 3000);
+    if (first.length != null) toast(`${first.segments > 1 ? 'Distancia continua' : 'Distancia'}: ${Number(first.length).toFixed(1)} mm`, 3000);
     else if (first.angle != null) toast(`Ángulo: ${Number(first.angle).toFixed(1)}°`, 3000);
     else if (first.value != null) toast(`Densidad: ${Math.round(first.value)}`, 3000);
   }) as any);
@@ -182,12 +184,19 @@ async function boot() {
   }
 }
 
+function polyTool(): PolylineTool | null {
+  return (ToolGroupManager.getToolGroup(MPR_GROUP)?.getToolInstance('Polyline') as PolylineTool) || null;
+}
+/** Cierra una distancia continua que quedó a medio trazar. */
+function finishPolyline() { const t = polyTool(); if (t?.isBusy()) t.finish(); }
+
 /** Deja activa solo la herramienta pedida en el botón izquierdo ('none' = ninguna). */
 function applyTool(name: string) {
   const mpr = ToolGroupManager.getToolGroup(MPR_GROUP);
   if (!mpr) return;
   mpr.setToolDisabled('Crosshairs');
-  ['WindowLevel', 'Length', 'Angle', 'Probe'].forEach((n) => mpr.setToolPassive(n));
+  finishPolyline();
+  ['WindowLevel', 'Length', 'Polyline', 'Angle', 'Probe'].forEach((n) => mpr.setToolPassive(n));
   mpr.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
   mpr.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }] });
   if (name === 'none') return;
@@ -202,7 +211,7 @@ function selectTool(name: string) {
   activeTool = name;
   document.querySelectorAll('#toolbar button').forEach((b) => b.classList.toggle('active', (b as HTMLElement).dataset.tool === name));
   setHint(HINTS[name] || '');
-  if (['Length', 'Angle', 'Probe'].includes(name)) toast(HINTS[name], 4500);
+  if (['Length', 'Polyline', 'Angle', 'Probe'].includes(name)) toast(HINTS[name], 4500);
 }
 
 // ---------------------------------------------------------------- contraste, brillo, nitidez
@@ -446,7 +455,7 @@ function wireUI() {
   $('btn-zip-2').onclick = () => zin.click();
   $('btn-diag').onclick = async () => {
     let t = '';
-    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.5.0\n(error al reunir datos: ' + (e?.message || e) + ')'; }
+    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.5.1\n(error al reunir datos: ' + (e?.message || e) + ')'; }
     const path = await saveDiagnostic(t);
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:99999;max-width:720px;background:#2a1a1f;border:1px solid #c0485c;border-radius:8px;padding:14px 16px;color:#ffd9de;font:13px/1.45 sans-serif;white-space:pre-wrap';
@@ -486,6 +495,7 @@ function wireUI() {
   document.querySelectorAll<HTMLButtonElement>('#toolbar button').forEach((b) => { b.onclick = () => selectTool(b.dataset.tool!); });
   $('btn-reset').onclick = () => { applyPreset('auto'); ($('wl-preset') as HTMLSelectElement).value = 'auto'; resetViews(); };
   $('btn-clear').onclick = () => {
+    finishPolyline();
     (csTools as any).annotation?.state?.removeAllAnnotations?.();
     engine.render();
   };
@@ -514,6 +524,8 @@ function wireUI() {
     vp.addEventListener('dblclick', (ev) => {
       if (pano?.isActive()) return;
       if ((ev.target as HTMLElement).closest('.vp-tools')) return;
+      // con la distancia continua el doble clic termina la medida, no maximiza la vista
+      if (activeTool === 'Polyline' && vp.id !== 'sec-3d') return;
       const grid = $('grid');
       const single = !grid.classList.contains('single');
       document.querySelectorAll('.vp').forEach((x) => x.classList.remove('max'));
@@ -531,11 +543,12 @@ function wireUI() {
     });
   });
 
-  const keys: Record<string, string> = { w: 'WindowLevel', c: 'Crosshairs', m: 'Pan', z: 'Zoom', d: 'Length', a: 'Angle', v: 'Probe' };
+  const keys: Record<string, string> = { w: 'WindowLevel', c: 'Crosshairs', m: 'Pan', z: 'Zoom', d: 'Length', l: 'Polyline', a: 'Angle', v: 'Probe' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    if (k === 'enter' || k === 'escape') { finishPolyline(); return; }
     if (keys[k]) selectTool(keys[k]);
     if (k === 'r') $('btn-reset').click();
   });
@@ -731,7 +744,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.5.0'];
+  const L: string[] = ['ABA3D 0.5.1'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');
