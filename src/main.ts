@@ -44,7 +44,7 @@ let activeTool = 'WindowLevel';
 let stats: VolStats | null = null;
 let geom: Geom | null = null;
 let curVOI: VOI = { lower: 0, upper: 1 };
-let sharpAmount = 0.24;
+let sharpAmount = 0;
 let settingVOI = false;
 let pointerInMpr = false; // solo se aceptan cambios de ventana hechos por el usuario con el mouse
 let pano: ReturnType<typeof initPano>;
@@ -223,6 +223,7 @@ function syncSliders() {
   ($('sl-contrast') as HTMLInputElement).value = String(Math.round(c * 1000));
 }
 function setVOI(v: VOI, exceptId?: string) {
+  if (!(Number.isFinite(v.lower) && Number.isFinite(v.upper) && v.upper > v.lower) && stats) v = { lower: stats.min, upper: stats.max > stats.min ? stats.max : stats.min + 1 };
   curVOI = v;
   settingVOI = true;
   try {
@@ -248,6 +249,8 @@ function wireUI() {
   $('btn-open-2').onclick = open;
   const zin = $('input-zip') as HTMLInputElement;
   $('btn-zip').onclick = () => zin.click();
+  $('btn-zip-2').onclick = () => zin.click();
+  $('btn-diag').onclick = () => showError('DIAGNÓSTICO\n' + diag());
   zin.onchange = () => { if (zin.files?.length) openFiles(Array.from(zin.files)); zin.value = ''; };
   $('btn-quit').onclick = () => quitApp();
   $('err-close').onclick = () => $('errbox').classList.add('hidden');
@@ -444,7 +447,32 @@ async function loadSeries(series: SeriesInfo) {
   // Cornerstone termina de dibujar de forma asíncrona: se vuelve a fijar nuestra ventana
   setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 250);
   setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 900);
+  MPR_IDS.concat(['3d']).forEach((id) => setTimeout(() => probe(id), 1500));
+  // Autocomprobación: si el corte axial sigue negro, se prueba con la ventana completa y se avisa
+  setTimeout(() => {
+    if (!stats || (lastBright['axial'] ?? 99) >= 2) return;
+    setVOI({ lower: stats.min, upper: stats.max });
+    setTimeout(() => {
+      probe('axial');
+      if ((lastBright['axial'] ?? 99) < 2) showError('Las vistas siguen negras aunque el volumen tiene datos. Pulsa "Copiar diagnóstico" y envíamelo.');
+      else toast('Se ajustó la ventana a todo el rango del estudio.', 5000);
+    }, 800);
+  }, 2200);
   toast(`${total} cortes cargados. Rueda: recorrer cortes · doble clic: ampliar una vista · botón "Panorámica": reconstrucción panorámica`, 6500);
+}
+
+const lastBright: Record<string, number> = {};
+function probe(id: string) {
+  try {
+    const vp: any = engine.getViewport(id);
+    const src: HTMLCanvasElement = vp.getCanvas();
+    const t = document.createElement('canvas'); t.width = 24; t.height = 24;
+    const x = t.getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(src, 0, 0, 24, 24);
+    const d = x.getImageData(0, 0, 24, 24).data;
+    let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 3;
+    lastBright[id] = Math.round(s / 576);
+  } catch { lastBright[id] = -1; }
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
@@ -461,7 +489,9 @@ function diag(volume?: any, series?: SeriesInfo): string {
   } catch { /* ignore */ }
   if (volume?.dimensions) L.push('Volumen: ' + volume.dimensions.join('×') + ' · espaciado ' + (volume.spacing || []).map((x: number) => x.toFixed(3)).join('/'));
   if (series) L.push(`Serie: ${series.imageIds.length} cortes, ${series.cols}×${series.rows}`);
-  if (stats) L.push(`Valores: min ${stats.min}, max ${stats.max}`);
+  if (stats) L.push(`Valores: min ${stats.min}, max ${stats.max}, p30 ${stats.p(0.3)}, p90 ${stats.p(0.9)}, p99.5 ${stats.p(0.995)}, HU ${stats.hu}`);
+  L.push(`Ventana: ${Math.round(curVOI.lower)} a ${Math.round(curVOI.upper)} · nitidez ${sharpAmount.toFixed(2)}`);
+  L.push('Brillo medio dibujado (0-255): ' + Object.entries(lastBright).map(([k, v]) => `${k} ${v}`).join(', '));
   try { L.push('Caché: ' + Math.round((cache as any).getCacheSize() / 1048576) + ' MB de ' + Math.round((cache as any).getMaxCacheSize() / 1048576)); } catch { /* ignore */ }
   return L.join('\n');
 }

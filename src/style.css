@@ -137,3 +137,6 @@ body.sharp #vp-axial canvas, body.sharp #vp-coronal canvas, body.sharp #vp-sagit
 #errbox { position: fixed; left: 50%; top: 90px; transform: translateX(-50%); z-index: 50; max-width: 720px; background: #2a1a1f; border: 1px solid #c0485c; border-radius: 8px; padding: 14px 16px; color: #ffd9de; font-size: 13px; line-height: 1.45; white-space: pre-wrap; box-shadow: 0 8px 30px #000a; }
 #errbox.hidden { display: none; }
 #errbox .row { margin-top: 10px; display: flex; gap: 8px; }
+
+.choices { display: flex; gap: 12px; justify-content: center; margin-top: 14px; }
+.choices button { min-width: 170px; padding: 12px 16px; font-size: 15px; }

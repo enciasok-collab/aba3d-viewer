@@ -22,7 +22,7 @@
     </div>
 
     <div class="group">
-      <button id="btn-open" class="primary" title="Abrir carpeta con el estudio DICOM">Abrir estudio</button>
+      <button id="btn-open" class="primary" title="Abrir carpeta con el estudio DICOM">Abrir carpeta</button>
       <input id="input-folder" type="file" webkitdirectory multiple hidden />
       <button id="btn-zip" title="Abrir un estudio comprimido (.zip)">Abrir ZIP</button>
       <input id="input-zip" type="file" accept=".zip,application/zip" multiple hidden />
@@ -42,6 +42,7 @@
     <div class="group">
       <button id="btn-clear" title="Borrar mediciones">Borrar medidas</button>
       <button id="btn-reset" title="Restablecer vistas y contraste (R)">Restablecer</button>
+      <button id="btn-diag" title="Ver datos técnicos del estudio">Diagnóstico</button>
       <button id="btn-shot" title="Guardar captura de la vista activa">Captura</button>
     </div>
 
@@ -61,7 +62,7 @@
     </label>
     <label class="slider" title="Brillo">Brillo <input id="sl-bright" type="range" min="0" max="1000" value="500" /></label>
     <label class="slider" title="Contraste">Contraste <input id="sl-contrast" type="range" min="0" max="1000" value="500" /></label>
-    <label class="slider" title="Nitidez: realza los bordes">Nitidez <input id="sl-sharp" type="range" min="0" max="100" value="35" /></label>
+    <label class="slider" title="Nitidez: realza los bordes">Nitidez <input id="sl-sharp" type="range" min="0" max="100" value="0" /></label>
     <div id="hint"></div>
   </div>
 
@@ -133,8 +134,11 @@
       <div class="card">
         <img src="./icon.svg" alt="" class="logo-lg" />
         <h1>ABA3D Visor CBCT</h1>
-        <p>Arrastre aquí la carpeta del estudio o presione <b>Abrir estudio</b>.</p>
-        <button id="btn-open-2" class="primary">Abrir estudio</button>
+        <p>Subir el examen: elige una carpeta con los archivos DICOM o un archivo ZIP. También puedes arrastrarlo aquí.</p>
+        <div class="choices">
+          <button id="btn-open-2" class="primary">Abrir carpeta</button>
+          <button id="btn-zip-2" class="primary">Abrir archivo ZIP</button>
+        </div>
       </div>
     </div>
 
