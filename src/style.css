@@ -140,3 +140,4 @@ body.sharp #vp-axial canvas, body.sharp #vp-coronal canvas, body.sharp #vp-sagit
 
 .choices { display: flex; gap: 12px; justify-content: center; margin-top: 14px; }
 .choices button { min-width: 170px; padding: 12px 16px; font-size: 15px; }
+.brand-sub { white-space: nowrap; }

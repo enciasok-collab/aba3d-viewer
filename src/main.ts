@@ -7,6 +7,7 @@ import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { readStudy, formatDate, type StudyInfo, type SeriesInfo } from './loader';
 import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG, quitApp, saveDiagnostic } from './native';
 import { expandZips } from './zip';
+import { initSafe, type Safe } from './safe';
 import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type PresetName } from './voi';
 import { geomFromVolume, type Geom } from './pano';
 import { initPano } from './panoui';
@@ -45,6 +46,7 @@ let stats: VolStats | null = null;
 let geom: Geom | null = null;
 let curVOI: VOI = { lower: 0, upper: 1 };
 let sharpAmount = 0;
+let safe: Safe | null = null;
 let settingVOI = false;
 let pointerInMpr = false; // solo se aceptan cambios de ventana hechos por el usuario con el mouse
 let pano: ReturnType<typeof initPano>;
@@ -156,6 +158,7 @@ async function boot() {
     toast,
   });
 
+  safe = initSafe($('stage'), () => geom, () => curVOI);
   wireUI();
   new ResizeObserver(() => engine.resize(true, false)).observe($('grid'));
   setHint(HINTS.WindowLevel);
@@ -232,6 +235,7 @@ function setVOI(v: VOI, exceptId?: string) {
   } finally { settingVOI = false; }
   syncSliders();
   pano?.refreshImages();
+  safe?.redraw();
 }
 function applyPreset(name: PresetName) {
   if (!stats) return;
@@ -262,6 +266,7 @@ function wireUI() {
   };
   zin.onchange = () => { if (zin.files?.length) openFiles(Array.from(zin.files)); zin.value = ''; };
   $('btn-quit').onclick = () => quitApp();
+  $('btn-safe').onclick = () => { if (!safe) return; if (safe.isActive()) { safe.hide(); $('btn-safe').classList.remove('active'); } else { safe.show(); $('btn-safe').classList.add('active'); } };
   $('err-close').onclick = () => $('errbox').classList.add('hidden');
   $('err-copy').onclick = () => { navigator.clipboard?.writeText($('errtxt').textContent || ''); toast('Diagnóstico copiado.'); };
   input.onchange = () => { if (input.files?.length) openFiles(Array.from(input.files)); input.value = ''; };
@@ -438,6 +443,7 @@ async function loadSeries(series: SeriesInfo) {
   geom = geomFromVolume(volume, data, stats.min);
   thr3D = stats.hu ? Math.max(300, Math.min(700, stats.p(0.9))) : stats.p(0.88);
   pano?.reset();
+  if (safe?.isActive()) safe.reset();
 
   ($('wl-preset') as HTMLSelectElement).value = 'auto';
   setVOI(presetVOI('auto', stats));
@@ -464,7 +470,7 @@ async function loadSeries(series: SeriesInfo) {
     setVOI({ lower: stats.min, upper: stats.max });
     setTimeout(() => {
       probe('axial');
-      if ((lastBright['axial'] ?? 99) < 2) showError('Las vistas siguen negras aunque el volumen tiene datos. Pulsa "Copiar diagnóstico" y envíamelo.');
+      if ((lastBright['axial'] ?? 99) < 2) { safe?.show(); $('btn-safe').classList.add('active'); toast('La tarjeta gráfica no dibuja las vistas normales: se activó el MODO SEGURO.', 9000); }
       else toast('Se ajustó la ventana a todo el rango del estudio.', 5000);
     }, 800);
   }, 2200);
@@ -486,7 +492,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.2.2'];
+  const L: string[] = ['ABA3D 0.2.3'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');
