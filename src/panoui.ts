@@ -94,14 +94,16 @@ export function initPano(ctx: PanoCtx) {
     const step = $('pano-step');
     if (ctrl.length === 0) {
       step.textContent = '① Con la rueda del mouse recorre el corte axial (izquierda) hasta ver el arco dentario. ② Haz clic sobre el arco, de un extremo al otro (de derecha a izquierda del paciente).';
-      banner.innerHTML = '<b>Paso 1.</b> Con la rueda del mouse busca un corte donde se vea el arco dentario.<br><b>Paso 2.</b> Haz clic sobre el arco, de <b>derecha a izquierda del paciente</b>, siguiendo la curva (4 a 8 puntos).';
+      banner.innerHTML = '<b>Paso 1.</b> Con la rueda del mouse busca un corte donde se vea el arco dentario.<br><b>Paso 2.</b> Haz clic sobre el arco, de <b>derecha a izquierda del paciente</b>, siguiendo los dientes (6 a 8 puntos; con la opción «elipse» la curva se ajusta sola). Puedes arrastrar un punto para corregirlo.';
       banner.classList.remove('hidden');
     } else if (ctrl.length < 3) {
-      step.textContent = `Llevas ${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}. Sigue marcando sobre el arco hasta el otro extremo (mínimo 3 para una curva).`;
+      step.textContent = `Llevas ${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}. Sigue marcando sobre el arco hasta el otro extremo (mínimo 3; lo ideal son 6 a 8).`;
       banner.innerHTML = `<b>${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}.</b> Continúa hacia el otro extremo del arco.`;
       banner.classList.remove('hidden');
     } else {
-      step.textContent = 'Curva lista. Haz clic en la panorámica para elegir dónde ver los cortes transversales. Puedes seguir agregando puntos o cambiar el corte axial y rehacer la curva.';
+      const wantE = ($('pano-fit') as HTMLSelectElement).value === 'ellipse';
+      const note = wantE ? (curve?.usedEllipse ? ' La curva es una elipse ajustada a tus puntos.' : ' No se pudo ajustar una elipse a estos puntos (¿muy en forma de U?): se usa la curva que pasa por ellos.') : '';
+      step.textContent = 'Curva lista.' + note + ' Haz clic en la panorámica para elegir dónde ver los cortes transversales. Puedes seguir agregando puntos o cambiar el corte axial y rehacer la curva.';
       banner.classList.add('hidden');
     }
   }
@@ -111,7 +113,7 @@ export function initPano(ctx: PanoCtx) {
 
   function regen() {
     const g = ctx.geom();
-    curve = ctrl.length >= 2 ? buildCurve(ctrl, 0.1) : null;
+    curve = ctrl.length >= 2 ? buildCurve(ctrl, 0.1, ($('pano-fit') as HTMLSelectElement).value as any) : null;
     panoMeas = [];
     if (!g || !curve) {
       panoPlane = null;
@@ -295,8 +297,39 @@ export function initPano(ctx: PanoCtx) {
 
   // ------------------------------------------------------------ clic sobre el corte axial = nuevo punto
   let down: { x: number; y: number } | null = null;
-  axialEl.addEventListener('pointerdown', (e) => { if (active && e.button === 0) down = { x: e.clientX, y: e.clientY }; });
+  let dragIdx = -1;
+  function canvasXY(e: PointerEvent): [number, number] | null {
+    const canvas = axialEl.querySelector('canvas');
+    if (!canvas) return null;
+    const r = canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+  axialEl.addEventListener('pointerdown', (e) => {
+    if (!active || e.button !== 0) return;
+    down = { x: e.clientX, y: e.clientY };
+    // ¿se tomó un punto existente? Se puede arrastrar para corregir la curva
+    const v = vp(), c = canvasXY(e);
+    dragIdx = -1;
+    if (v && c) {
+      let best = 14;
+      ctrl.forEach((q, i) => {
+        const p = v.worldToCanvas([q[0], q[1], v.getCamera().focalPoint[2]]);
+        const d = Math.hypot(p[0] - c[0], p[1] - c[1]);
+        if (d < best) { best = d; dragIdx = i; }
+      });
+    }
+  });
+  axialEl.addEventListener('pointermove', (e) => {
+    if (!active || dragIdx < 0 || !(e.buttons & 1)) return;
+    const v = vp(), c = canvasXY(e);
+    if (!v || !c) return;
+    const w = v.canvasToWorld(c);
+    ctrl[dragIdx] = [w[0], w[1]];
+    drawAxial();
+    if (ctrl.length >= 2) schedule(120);
+  });
   axialEl.addEventListener('pointerup', (e) => {
+    if (dragIdx >= 0) { dragIdx = -1; down = null; if (ctrl.length >= 2) schedule(10); return; }
     if (!active || !down || e.button !== 0) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
@@ -396,6 +429,7 @@ export function initPano(ctx: PanoCtx) {
     $('pano-thick-v').textContent = `${P.thickness} mm`;
     schedule(160);
   };
+  $<HTMLSelectElement>('pano-fit').onchange = () => schedule(10);
   $<HTMLSelectElement>('pano-mode').onchange = (e) => { P.mode = (e.target as HTMLSelectElement).value as any; schedule(10); };
   $<HTMLSelectElement>('pano-xstep').onchange = (e) => { P.xstep = Number((e.target as HTMLSelectElement).value); buildXsec(); drawAxial(); };
   $('pano-measure').onclick = () => {
