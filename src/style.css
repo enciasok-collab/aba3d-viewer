@@ -131,3 +131,9 @@ body.sharp #vp-axial canvas, body.sharp #vp-coronal canvas, body.sharp #vp-sagit
   background: var(--panel-2); border: 1px solid var(--accent-2); padding: 10px 16px; border-radius: 8px; font-size: 14px;
   max-width: 80vw; text-align: center;
 }
+
+.quit { margin-left: 10px; background: #5a2530; border-color: #8a3a48; }
+.quit:hover { background: #7a2f3d; }
+#errbox { position: fixed; left: 50%; top: 90px; transform: translateX(-50%); z-index: 50; max-width: 720px; background: #2a1a1f; border: 1px solid #c0485c; border-radius: 8px; padding: 14px 16px; color: #ffd9de; font-size: 13px; line-height: 1.45; white-space: pre-wrap; box-shadow: 0 8px 30px #000a; }
+#errbox.hidden { display: none; }
+#errbox .row { margin-top: 10px; display: flex; gap: 8px; }

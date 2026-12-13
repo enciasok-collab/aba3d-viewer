@@ -5,7 +5,8 @@ import {
 import * as csTools from '@cornerstonejs/tools';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { readStudy, formatDate, type StudyInfo, type SeriesInfo } from './loader';
-import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG } from './native';
+import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG, quitApp } from './native';
+import { expandZips } from './zip';
 import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type PresetName } from './voi';
 import { geomFromVolume, type Geom } from './pano';
 import { initPano } from './panoui';
@@ -67,6 +68,7 @@ function setHint(t: string) { $('hint').textContent = t; }
 async function boot() {
   // Sin reducción de resolución: ni al mover la imagen ni durante la carga progresiva
   await csInit({ rendering: { lossyDownsampling: { final: false, interactive: false, interleavedLoading: false } } } as any);
+  try { cache.setMaxCacheSize(4 * 1024 * 1024 * 1024); } catch { /* opcional */ }
   dicomImageLoader.init({ maxWebWorkers: Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1)) });
   csTools.init();
 
@@ -244,6 +246,12 @@ function wireUI() {
   const open = () => input.click();
   $('btn-open').onclick = open;
   $('btn-open-2').onclick = open;
+  const zin = $('input-zip') as HTMLInputElement;
+  $('btn-zip').onclick = () => zin.click();
+  zin.onchange = () => { if (zin.files?.length) openFiles(Array.from(zin.files)); zin.value = ''; };
+  $('btn-quit').onclick = () => quitApp();
+  $('err-close').onclick = () => $('errbox').classList.add('hidden');
+  $('err-copy').onclick = () => { navigator.clipboard?.writeText($('errtxt').textContent || ''); toast('Diagnóstico copiado.'); };
   input.onchange = () => { if (input.files?.length) openFiles(Array.from(input.files)); input.value = ''; };
   $('btn-pano').onclick = () => (pano.isActive() ? pano.exit() : pano.enter());
 
@@ -339,6 +347,8 @@ function walkEntry(entry: any, out: File[]): Promise<void> {
 async function openFiles(files: File[]) {
   try {
     setLoading('Leyendo archivos DICOM…', 0);
+    files = await expandZips(files, (t) => setLoading(t, 0));
+    setLoading('Leyendo archivos DICOM…', 0);
     const study = await readStudy(files, (f) => setLoading('Leyendo archivos DICOM…', f));
     const usable = study.series.filter((s) => s.imageIds.length >= 3);
     if (!usable.length) {
@@ -352,7 +362,7 @@ async function openFiles(files: File[]) {
   } catch (e: any) {
     console.error(e);
     setLoading(null);
-    toast('Error al abrir el estudio: ' + (e?.message || e), 7000);
+    showError('No se pudo abrir el estudio: ' + (e?.message || e));
   }
 }
 
@@ -388,6 +398,8 @@ async function loadSeries(series: SeriesInfo) {
   if (currentVolumeId) {
     try { cache.removeVolumeLoadObject(currentVolumeId); } catch { /* ignore */ }
   }
+  // libera la memoria del estudio anterior (evita que la 2.ª apertura quede en negro)
+  try { await (cache as any).purgeCache?.(); } catch { /* ignore */ }
   const volumeId = `cornerstoneStreamingImageVolume:aba3d-${Date.now()}`;
   currentVolumeId = volumeId;
   const volume: any = await volumeLoader.createAndCacheVolume(volumeId, { imageIds: series.imageIds });
@@ -406,6 +418,11 @@ async function loadSeries(series: SeriesInfo) {
   // Estadística del volumen: base del contraste automático, del 3D y de la panorámica
   const data = volume.voxelManager?.getCompleteScalarDataArray?.() ?? volume.getScalarData?.();
   stats = computeStats(data);
+  if (!data || stats.max === stats.min) {
+    setLoading(null);
+    showError('El volumen se cargó vacío: no se pudieron decodificar los cortes (posible falta de memoria o formato de compresión no soportado).\n' + diag(volume, series));
+    return;
+  }
   geom = geomFromVolume(volume, data, stats.min);
   thr3D = stats.hu ? Math.max(300, Math.min(700, stats.p(0.9))) : stats.p(0.88);
   pano?.reset();
@@ -413,8 +430,13 @@ async function loadSeries(series: SeriesInfo) {
   ($('wl-preset') as HTMLSelectElement).value = 'auto';
   setVOI(presetVOI('auto', stats));
 
-  await setVolumesForViewports(engine, [{ volumeId }], ['3d']);
-  apply3DPreset(($('preset-3d') as HTMLSelectElement).value);
+  try {
+    await setVolumesForViewports(engine, [{ volumeId }], ['3d']);
+    apply3DPreset(($('preset-3d') as HTMLSelectElement).value);
+  } catch (e: any) {
+    console.error(e);
+    showError('La vista 3D no pudo iniciarse (las vistas de cortes siguen disponibles): ' + (e?.message || e) + '\n' + diag(volume, series));
+  }
 
   $('empty').classList.add('hidden');
   setLoading(null);
@@ -424,6 +446,36 @@ async function loadSeries(series: SeriesInfo) {
   setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 900);
   toast(`${total} cortes cargados. Rueda: recorrer cortes · doble clic: ampliar una vista · botón "Panorámica": reconstrucción panorámica`, 6500);
 }
+
+function diag(volume?: any, series?: SeriesInfo): string {
+  const L: string[] = ['ABA3D 0.2.0'];
+  try {
+    const c = document.createElement('canvas');
+    const gl: any = c.getContext('webgl2');
+    if (!gl) L.push('WebGL2: NO disponible');
+    else {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      L.push('GPU: ' + (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)));
+      L.push('MAX_3D_TEXTURE_SIZE: ' + gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
+    }
+  } catch { /* ignore */ }
+  if (volume?.dimensions) L.push('Volumen: ' + volume.dimensions.join('×') + ' · espaciado ' + (volume.spacing || []).map((x: number) => x.toFixed(3)).join('/'));
+  if (series) L.push(`Serie: ${series.imageIds.length} cortes, ${series.cols}×${series.rows}`);
+  if (stats) L.push(`Valores: min ${stats.min}, max ${stats.max}`);
+  try { L.push('Caché: ' + Math.round((cache as any).getCacheSize() / 1048576) + ' MB de ' + Math.round((cache as any).getMaxCacheSize() / 1048576)); } catch { /* ignore */ }
+  return L.join('\n');
+}
+
+function showError(msg: string) {
+  $('errtxt').textContent = msg + (msg.includes('GPU:') ? '' : '\n' + diag());
+  $('errbox').classList.remove('hidden');
+}
+
+window.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  showError('La tarjeta gráfica interrumpió el dibujo (contexto WebGL perdido). Cierra y vuelve a abrir el programa; si se repite con este estudio, copia el diagnóstico y envíamelo.');
+}, true);
+window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); showError('Error inesperado: ' + ((e.reason as any)?.message || e.reason)); });
 
 let preset3D = 'Dental';
 let thr3D = 400;

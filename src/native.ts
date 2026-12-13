@@ -69,3 +69,9 @@ export async function saveCanvasPNG(canvas: HTMLCanvasElement, name: string): Pr
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   return 'Descargas';
 }
+
+/** Cierra el programa. */
+export async function quitApp() {
+  if (isDesktop) { try { await invoke('exit_app'); return; } catch (e) { console.warn(e); } }
+  window.close();
+}

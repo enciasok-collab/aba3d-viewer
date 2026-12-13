@@ -24,6 +24,8 @@
     <div class="group">
       <button id="btn-open" class="primary" title="Abrir carpeta con el estudio DICOM">Abrir estudio</button>
       <input id="input-folder" type="file" webkitdirectory multiple hidden />
+      <button id="btn-zip" title="Abrir un estudio comprimido (.zip)">Abrir ZIP</button>
+      <input id="input-zip" type="file" accept=".zip,application/zip" multiple hidden />
       <button id="btn-pano" class="accent" title="Reconstrucción panorámica y cortes transversales">Panorámica</button>
     </div>
 
@@ -44,6 +46,7 @@
     </div>
 
     <div class="patient" id="patient-info"></div>
+    <button id="btn-quit" class="quit" title="Cerrar el programa">Salir</button>
   </header>
 
   <div id="subbar">
@@ -153,5 +156,6 @@
   <div id="toast" class="hidden"></div>
 
   <script type="module" src="./src/main.ts"></script>
+  <div id="errbox" class="hidden"><div id="errtxt"></div><div class="row"><button id="err-copy">Copiar diagnóstico</button><button id="err-close">Cerrar</button></div></div>
 </body>
 </html>

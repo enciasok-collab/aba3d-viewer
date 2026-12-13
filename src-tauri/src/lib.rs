@@ -109,7 +109,18 @@ fn expand_paths(paths: Vec<String>, allowed: State<Allowed>) -> Vec<String> {
         }
     }
     allowed.0.lock().unwrap().extend(roots);
-    out.into_iter().filter(|p| is_dicom(p)).map(|p| p.to_string_lossy().to_string()).collect()
+    out.into_iter()
+        .filter(|p| {
+            is_dicom(p) || p.extension().map(|x| x.to_string_lossy().eq_ignore_ascii_case("zip")).unwrap_or(false)
+        })
+        .map(|p| p.to_string_lossy().to_string())
+        .collect()
+}
+
+/// Cierra el programa.
+#[tauri::command]
+fn exit_app(app: AppHandle) {
+    app.exit(0);
 }
 
 /// Lee un archivo (solo dentro de rutas autorizadas) y lo entrega como binario.
@@ -152,7 +163,7 @@ fn save_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(Allowed::default())
-        .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file, save_image])
+        .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file, save_image, exit_app])
         .run(tauri::generate_context!())
         .expect("error al iniciar ABA3D Viewer");
 }

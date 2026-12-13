@@ -18,6 +18,7 @@
     "@cornerstonejs/tools": "^5.29.5",
     "@tauri-apps/api": "^2.13.0",
     "dicom-parser": "^1.8.21",
+    "fflate": "^0.8.2",
     "events": "^3.3.0"
   },
   "devDependencies": {
