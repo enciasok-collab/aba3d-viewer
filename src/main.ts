@@ -258,7 +258,7 @@ function registerLooks() {
   }));
 }
 function applyLook() {
-  $('btn-invert').classList.toggle('active', look.invert);
+  { const b = $('btn-look'); b.textContent = (look.color === 'gray' ? 'Grises' : 'Colores') + (look.invert ? ' invertido' : ''); b.classList.toggle('active', look.color !== 'gray' || look.invert); }
   try {
     MPR_IDS.forEach((id) => (engine.getViewport(id) as any)?.setProperties({ colormap: { name: mapName() }, voiRange: effVOI(curVOI) }));
     engine.renderViewports(MPR_IDS);
@@ -316,7 +316,7 @@ function gazeSvg(id: string): SVGSVGElement {
   if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement; s.setAttribute('class', 'gaze'); host.appendChild(s); }
   return s;
 }
-function drawGaze() {
+function drawGazeRect() {
   if (!currentVolumeId || pano?.isActive()) return;
   const v3: any = engine?.getViewport('3d');
   if (!v3) return;
@@ -352,6 +352,70 @@ function drawGaze() {
     } catch { svg.innerHTML = ''; }
   });
 }
+let gazeOn = false;
+function drawGaze() {
+  if (!currentVolumeId || pano?.isActive()) return;
+  if (gazeOn) drawGazeRect(); else MPR_IDS.forEach((id) => { const s = gazeSvg(id); if (s.innerHTML) s.innerHTML = ''; });
+  drawMarker();
+}
+
+// ---------------------------------------------------------------- punto de trabajo y mediciones dibujados sobre la 3D
+const MARK = '#39ff88';
+function marker3dSvg(): SVGSVGElement {
+  const host = document.getElementById('vp-3d')!;
+  let s = host.querySelector('svg.gaze') as SVGSVGElement | null;
+  if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement; s.setAttribute('class', 'gaze'); host.appendChild(s); }
+  return s;
+}
+/** Punto donde se cruzan los tres cortes (es el mismo del cursor en axial, coronal y sagital). */
+function crossPoint(): number[] | null {
+  const rows: number[][] = [], rhs: number[] = [];
+  for (const id of MPR_IDS) {
+    const vp: any = engine.getViewport(id);
+    if (!vp) return null;
+    const cam = vp.getCamera();
+    const n = cam.viewPlaneNormal as number[], f = cam.focalPoint as number[];
+    rows.push(n); rhs.push(n[0] * f[0] + n[1] * f[1] + n[2] * f[2]);
+  }
+  const det = (m: number[][]) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const D = det(rows);
+  if (Math.abs(D) < 1e-6) return null;
+  return [0, 1, 2].map((c) => det(rows.map((r, i) => r.map((v, j) => (j === c ? rhs[i] : v)))) / D);
+}
+function drawMarker() {
+  const svg = marker3dSvg();
+  const v3: any = engine?.getViewport('3d');
+  if (!v3) { svg.innerHTML = ''; return; }
+  try {
+    const P = (w: number[]) => v3.worldToCanvas(w as any) as [number, number];
+    let out = '';
+    const cp = crossPoint();
+    if (cp) {
+      const [x, y] = P(cp);
+      out += `<g stroke="#000" stroke-width="4" opacity="0.7"><line x1="${x - 16}" y1="${y}" x2="${x + 16}" y2="${y}"/><line x1="${x}" y1="${y - 16}" x2="${x}" y2="${y + 16}"/></g>`;
+      out += `<g stroke="${MARK}" stroke-width="2"><line x1="${x - 16}" y1="${y}" x2="${x + 16}" y2="${y}"/><line x1="${x}" y1="${y - 16}" x2="${x}" y2="${y + 16}"/></g>`;
+      out += `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="#000" stroke-width="4" opacity="0.7"/><circle cx="${x}" cy="${y}" r="6" fill="none" stroke="${MARK}" stroke-width="2"/>`;
+    }
+    // mediciones hechas en los cortes (distancia, ángulo, densidad)
+    const all: any = (csTools as any).annotation?.state?.getAllAnnotations?.() ?? [];
+    const list: any[] = Array.isArray(all) ? all : Object.values(all).flat();
+    list.forEach((a) => {
+      const pts: number[][] | undefined = a?.data?.handles?.points;
+      if (!pts || !pts.length) return;
+      const c = pts.map((q) => P(q));
+      const pl = c.map((q) => q.join(',')).join(' ');
+      if (c.length > 1) out += `<polyline points="${pl}" fill="none" stroke="#000" stroke-width="4" opacity="0.6"/><polyline points="${pl}" fill="none" stroke="#7CFC00" stroke-width="2"/>`;
+      c.forEach((q) => { out += `<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="#7CFC00" stroke="#000" stroke-width="1.5"/>`; });
+      const st: any = a?.data?.cachedStats && Object.values(a.data.cachedStats)[0];
+      const txt = st?.length != null ? `${Number(st.length).toFixed(1)} mm` : st?.angle != null ? `${Number(st.angle).toFixed(1)}°` : '';
+      if (txt) {
+        const mx = c.reduce((s2, q) => s2 + q[0], 0) / c.length + 6, my = c.reduce((s2, q) => s2 + q[1], 0) / c.length - 6;
+        out += `<text x="${mx}" y="${my}" fill="#7CFC00" stroke="#000" stroke-width="3" paint-order="stroke" font-size="13" font-weight="bold">${txt}</text>`;
+      }
+    });
+    svg.innerHTML = out;
+  } catch { svg.innerHTML = ''; }
+}
 let gazeRaf = 0;
 function scheduleGaze() { if (!gazeRaf) gazeRaf = requestAnimationFrame(() => { gazeRaf = 0; drawGaze(); }); }
 function gazeGo() {
@@ -382,7 +446,7 @@ function wireUI() {
   $('btn-zip-2').onclick = () => zin.click();
   $('btn-diag').onclick = async () => {
     let t = '';
-    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.2.2\n(error al reunir datos: ' + (e?.message || e) + ')'; }
+    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.5.0\n(error al reunir datos: ' + (e?.message || e) + ')'; }
     const path = await saveDiagnostic(t);
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:99999;max-width:720px;background:#2a1a1f;border:1px solid #c0485c;border-radius:8px;padding:14px 16px;color:#ffd9de;font:13px/1.45 sans-serif;white-space:pre-wrap';
@@ -395,8 +459,12 @@ function wireUI() {
   $('btn-3d-rot').onclick = () => set3DMode('rotate');
   $('btn-3d-pan').onclick = () => set3DMode('pan');
   $('btn-3d-go').onclick = () => gazeGo();
-  $('btn-invert').onclick = () => { look.invert = !look.invert; applyLook(); };
-  ($('sel-color') as HTMLSelectElement).onchange = (e) => { look.color = (e.target as HTMLSelectElement).value as any; applyLook(); };
+  $('btn-look').onclick = () => {
+    const i = ((look.color === 'gray' ? 0 : 2) + (look.invert ? 1 : 0) + 1) % 4;
+    look.color = i < 2 ? 'gray' : 'density'; look.invert = i % 2 === 1; applyLook();
+  };
+  $('btn-gaze-view').onclick = () => { gazeOn = !gazeOn; $('btn-gaze-view').classList.toggle('active', gazeOn); scheduleGaze(); };
+  [TEnums.Events.ANNOTATION_ADDED, TEnums.Events.ANNOTATION_MODIFIED, TEnums.Events.ANNOTATION_REMOVED, TEnums.Events.ANNOTATION_COMPLETED].forEach((ev) => eventTarget.addEventListener(ev as any, scheduleGaze as any));
   $('btn-seg').onclick = () => { segOn = !segOn; applySeg(); };
   ($('sl-seg') as HTMLInputElement).oninput = (e) => {
     const [lo, hi] = segRange();
@@ -663,7 +731,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.4.0'];
+  const L: string[] = ['ABA3D 0.5.0'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');

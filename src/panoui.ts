@@ -28,11 +28,12 @@ export function initPano(ctx: PanoCtx) {
   let curve: Curve | null = null;
   let panoPlane: Plane | null = null;
   let panoMeas: Meas[] = [];
+  let finished = false; // doble clic = curva terminada, no se agregan más puntos
   let sCur = -1; // -1 = aún sin posición elegida
   let measureOn = false;
   let zr: [number, number] = [0, 1];
   let timer: any = null;
-  const P = { thickness: 10, mode: 'avg' as 'avg' | 'max', xstep: 2, half: 20 };
+  const P = { thickness: 10, mode: 'avg' as 'avg' | 'max', xstep: 2, half: 10 };
   const items: XItem[] = [];
 
   const axialEl = $('vp-axial');
@@ -85,7 +86,7 @@ export function initPano(ctx: PanoCtx) {
     }));
   }
   function reset() { // nuevo estudio
-    ctrl = []; curve = null; panoPlane = null; panoMeas = []; sCur = -1;
+    finished = false; ctrl = []; curve = null; panoPlane = null; panoMeas = []; sCur = -1;
     if (active) refreshAll();
   }
 
@@ -97,13 +98,13 @@ export function initPano(ctx: PanoCtx) {
       banner.innerHTML = '<b>Paso 1.</b> Con la rueda del mouse busca un corte donde se vea el arco dentario.<br><b>Paso 2.</b> Haz clic sobre el arco, de <b>derecha a izquierda del paciente</b>, siguiendo los dientes (6 a 8 puntos; con la opción «elipse» la curva se ajusta sola). Arrastra un punto para moverlo; clic derecho sobre un punto lo borra.';
       banner.classList.remove('hidden');
     } else if (ctrl.length < 3) {
-      step.textContent = `Llevas ${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}. Sigue marcando sobre el arco hasta el otro extremo (mínimo 3; lo ideal son 6 a 8).`;
+      step.textContent = `Llevas ${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}. Sigue marcando sobre el arco hasta el otro extremo y termina con doble clic en el último punto (mínimo 3; lo ideal son 6 a 8).`;
       banner.innerHTML = `<b>${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}.</b> Continúa hacia el otro extremo del arco.`;
       banner.classList.remove('hidden');
     } else {
       const wantE = ($('pano-fit') as HTMLSelectElement).value === 'ellipse';
       const note = wantE ? (curve?.usedEllipse ? ' La curva es una elipse ajustada a tus puntos.' : ' No se pudo ajustar una elipse a estos puntos (¿muy en forma de U?): se usa la curva que pasa por ellos.') : '';
-      step.textContent = 'Curva lista.' + note + ' Haz clic en la panorámica o usa la rueda del mouse (o las flechas ← →) para recorrerla diente a diente. Puedes seguir agregando puntos o cambiar el corte axial y rehacer la curva.';
+      step.textContent = 'Curva lista.' + note + ' Haz clic en la panorámica o usa la rueda del mouse (o las flechas ← →) para recorrerla diente a diente. ' + (finished ? 'La curva está terminada: puedes arrastrar los puntos para corregirla.' : 'Doble clic en el último punto para terminar la curva; si no, puedes seguir agregando puntos.');
       banner.classList.add('hidden');
     }
   }
@@ -264,6 +265,16 @@ export function initPano(ctx: PanoCtx) {
       const pts: string[] = [];
       for (let i = 0; i < curve.n; i += stride) { const c = toC(curve.x[i], curve.y[i]); pts.push(`${c[0].toFixed(1)},${c[1].toFixed(1)}`); }
       out += `<polyline points="${pts.join(' ')}" fill="none" stroke="#e9c46a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      // rieles: límite del ancho a cada lado de la línea central
+      for (const sg of [1, -1]) {
+        const rp: string[] = [];
+        for (let m = 0; m <= curve.length; m += 1) {
+          const p = curveAt(curve, m);
+          const c = toC(p.x + sg * p.nx * P.half, p.y + sg * p.ny * P.half);
+          rp.push(`${c[0].toFixed(1)},${c[1].toFixed(1)}`);
+        }
+        out += `<polyline points="${rp.join(' ')}" fill="none" stroke="#2ec4b6" stroke-width="1.5" stroke-dasharray="7 4" opacity="0.9"/>`;
+      }
       // líneas de corte transversal
       items.forEach((it, i) => {
         if (it.s < 0 || it.s > curve!.length) return;
@@ -322,6 +333,22 @@ export function initPano(ctx: PanoCtx) {
       });
     }
   });
+  // doble clic = terminar la curva (el segundo clic del doble clic creó un punto repetido: se quita)
+  axialEl.addEventListener('dblclick', (e) => {
+    if (!active || finished || ctrl.length < 3) return;
+    e.preventDefault(); e.stopPropagation();
+    const v = vp();
+    if (v && ctrl.length >= 2) {
+      const z = v.getCamera().focalPoint[2];
+      const a = v.worldToCanvas([ctrl[ctrl.length - 1][0], ctrl[ctrl.length - 1][1], z]);
+      const b = v.worldToCanvas([ctrl[ctrl.length - 2][0], ctrl[ctrl.length - 2][1], z]);
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 12) ctrl.pop();
+    }
+    finished = true;
+    updateGuide(); regen();
+    ctx.toast(`Curva terminada con ${ctrl.length} puntos.`, 2500);
+  }, true);
+
   // clic derecho sobre un punto = borrarlo
   axialEl.addEventListener('contextmenu', (e) => {
     if (!active) return;
@@ -359,6 +386,7 @@ export function initPano(ctx: PanoCtx) {
     if (!v || !canvas) return;
     const r = canvas.getBoundingClientRect();
     const w = v.canvasToWorld([e.clientX - r.left, e.clientY - r.top]);
+    if (finished) { ctx.toast('La curva está terminada. Arrastra un punto para corregirla o usa «Volver a cero».', 2500); return; }
     ctrl.push([w[0], w[1]]);
     updateGuide(); drawAxial();
     if (ctrl.length >= 2) schedule(60);
@@ -456,9 +484,9 @@ export function initPano(ctx: PanoCtx) {
     (_e, p) => { if (panoPlane) moveCursor(p[0] * panoPlane.pixelMM); });
 
   // ------------------------------------------------------------ controles
-  function clearCurve() { curve = null; panoPlane = null; panoMeas = []; sCur = -1; drawPano(); buildXsec(); drawAxial(); updateGuide(); }
-  $('pano-undo').onclick = () => { ctrl.pop(); if (ctrl.length >= 2) { updateGuide(); regen(); } else clearCurve(); };
-  $('pano-clear').onclick = () => { ctrl = []; clearCurve(); };
+  function clearCurve() { finished = false; curve = null; panoPlane = null; panoMeas = []; sCur = -1; drawPano(); buildXsec(); drawAxial(); updateGuide(); }
+  $('pano-undo').onclick = () => { finished = false; ctrl.pop(); if (ctrl.length >= 2) { updateGuide(); regen(); } else clearCurve(); };
+  $('pano-clear').onclick = () => { finished = false; ctrl = []; clearCurve(); };
   $('pano-exit').onclick = exit;
   $<HTMLInputElement>('pano-thick').oninput = (e) => {
     P.thickness = Number((e.target as HTMLInputElement).value);
@@ -467,6 +495,7 @@ export function initPano(ctx: PanoCtx) {
   };
   $<HTMLSelectElement>('pano-fit').onchange = () => schedule(10);
   $<HTMLSelectElement>('pano-mode').onchange = (e) => { P.mode = (e.target as HTMLSelectElement).value as any; schedule(10); };
+  $<HTMLSelectElement>('pano-half').onchange = (e) => { P.half = Number((e.target as HTMLSelectElement).value); buildXsec(); drawAxial(); };
   $<HTMLSelectElement>('pano-xstep').onchange = (e) => { P.xstep = Number((e.target as HTMLSelectElement).value); buildXsec(); drawAxial(); };
   $('pano-measure').onclick = () => {
     measureOn = !measureOn;

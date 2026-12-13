@@ -18,7 +18,7 @@
     <div class="brand">
       <img src="./icon.svg" alt="" class="logo" />
       <span class="brand-name">ABA3D</span>
-      <span class="brand-sub">Visor CBCT · v0.4.0</span>
+      <span class="brand-sub">Visor CBCT · v0.5.0</span>
     </div>
 
     <div class="group">
@@ -64,8 +64,7 @@
     <label class="slider" title="Brillo">Brillo <input id="sl-bright" type="range" min="0" max="1000" value="500" /></label>
     <label class="slider" title="Contraste">Contraste <input id="sl-contrast" type="range" min="0" max="1000" value="500" /></label>
     <label class="slider" title="Nitidez: realza los bordes">Nitidez <input id="sl-sharp" type="range" min="0" max="100" value="0" /></label>
-    <button id="btn-invert" title="Invertir densidades: lo negro pasa a blanco y lo blanco a negro">Invertir</button>
-    <select id="sel-color" title="Colores según la densidad"><option value="gray">Grises</option><option value="density">Colores por densidad</option></select>
+    <button id="btn-look" title="Cambia entre grises, grises invertido, colores por densidad y colores invertido">Grises</button>
     <button id="btn-seg" title="Deja visibles solo las estructuras muy densas: dientes, implantes, coronas y restauraciones">Solo dientes e implantes</button>
     <label class="slider hidden" id="seg-wrap" title="Sube el valor para quedarte solo con lo más denso (metal); bájalo para incluir esmalte y dentina">Umbral <input id="sl-seg" type="range" min="0" max="100" value="50" /></label>
     <div id="hint"></div>
@@ -92,8 +91,11 @@
         <select id="pano-fit" title="Forma de la curva"><option value="ellipse">Curva: elipse</option><option value="spline">Curva: por los puntos</option></select>
         <select id="pano-mode"><option value="avg">Panorámica (promedio)</option><option value="max">MIP</option></select>
       </label>
-      <label class="slider" title="Separación entre cortes transversales">Cortes cada
-        <select id="pano-xstep" title="Distancia entre un corte transversal y el siguiente, a ambos lados de la línea naranja"><option value="1">1 mm</option><option value="2" selected>2 mm</option><option value="4">4 mm</option><option value="6">6 mm</option><option value="8">8 mm</option><option value="10">10 mm</option></select>
+      <label class="slider" title="Separación entre un corte transversal y el siguiente">Cortes cada
+        <select id="pano-xstep"><option value="0.5">0,5 mm</option><option value="1">1 mm</option><option value="2" selected>2 mm</option><option value="2.5">2,5 mm</option><option value="5">5 mm</option></select>
+      </label>
+      <label class="slider" title="Ancho de los cortes transversales a cada lado de la línea central (se dibuja con dos rieles en el corte axial)">Ancho por lado
+        <select id="pano-half"><option value="2">2 mm</option><option value="4">4 mm</option><option value="6">6 mm</option><option value="8">8 mm</option><option value="10" selected>10 mm</option></select>
       </label>
       <span class="sep"></span>
       <button id="pano-measure" title="Medir distancias sobre la panorámica y los cortes (clic y clic)">Medir</button>
@@ -115,6 +117,7 @@
         <div class="vp-tools">
           <button id="btn-3d-rot" class="mini active" title="Arrastrar con el botón izquierdo gira el modelo">Girar</button>
           <button id="btn-3d-pan" class="mini" title="Arrastrar con el botón izquierdo mueve el modelo (también Shift + arrastrar)">Mover</button>
+          <button id="btn-gaze-view" class="mini" title="Muestra en los cortes el área que ve la ventana 3D">Ver 3D en cortes</button>
           <button id="btn-3d-go" class="mini" title="Lleva los cortes axial, coronal y sagital al punto que miras en la 3D">Cortes aquí</button>
           <select id="preset-3d" title="Tipo de render 3D">
             <option value="Dental">Dental</option>
