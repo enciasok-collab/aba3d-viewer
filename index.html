@@ -18,7 +18,7 @@
     <div class="brand">
       <img src="./icon.svg" alt="" class="logo" />
       <span class="brand-name">ABA3D</span>
-      <span class="brand-sub">Visor CBCT · v0.6.0</span>
+      <span class="brand-sub">Visor CBCT · v0.7.0</span>
     </div>
 
     <div class="group">
@@ -69,6 +69,7 @@
     <label class="slider" title="Nitidez: realza los bordes">Nitidez <input id="sl-sharp" type="range" min="0" max="100" value="0" /></label>
     <button id="btn-look" title="Cambia entre grises, grises invertido, colores por densidad y colores invertido">Grises</button>
     <button id="btn-mar" title="Atenúa las estrías y el halo alrededor de implantes, coronas, endodoncias y tornillos de cirugía">Menos metal</button>
+    <button id="btn-airway" title="Segmenta la vía aérea y los senos paranasales y calcula sus volúmenes">Vía aérea</button>
     <button id="btn-seg" title="Deja visibles solo las estructuras muy densas: dientes, implantes, coronas y restauraciones">Solo dientes e implantes</button>
     <label class="slider hidden" id="seg-wrap" title="Sube el valor para quedarte solo con lo más denso (metal); bájalo para incluir esmalte y dentina">Umbral <input id="sl-seg" type="range" min="0" max="100" value="50" /></label>
     <div id="hint"></div>
@@ -108,6 +109,14 @@
   </div>
 
   <div id="stage">
+    <div id="airway-panel" class="hidden">
+      <div class="ap-head"><b>Vía aérea y senos</b><button id="airway-close" title="Cerrar">✕</button></div>
+      <table id="airway-table"></table>
+      <p class="ap-legend">* Valor parcial: la cavidad sale cortada en el examen. Valores aproximados (segmentación automática): revisa los colores en los cortes antes de usarlos.</p>
+      <p id="airway-notes" class="ap-legend"></p>
+      <label class="ap-thr" title="Mueve a la derecha para incluir más aire (zonas grises cercanas al aire); al soltar se recalcula">Umbral de aire <input id="airway-thr" type="range" min="-100" max="100" value="0" /> <span id="airway-thr-val"></span></label>
+      <div class="ap-btns"><button id="airway-show" class="active">Colores en los cortes</button><button id="airway-redo">Umbral automático</button></div>
+    </div>
     <main id="grid">
       <section class="vp" id="sec-axial" data-label="Axial">
         <div class="vp-el" id="vp-axial"></div>
