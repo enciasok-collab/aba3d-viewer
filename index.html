@@ -18,7 +18,7 @@
     <div class="brand">
       <img src="./icon.svg" alt="" class="logo" />
       <span class="brand-name">ABA3D</span>
-      <span class="brand-sub">Visor CBCT · v0.3.2</span>
+      <span class="brand-sub">Visor CBCT · v0.4.0</span>
     </div>
 
     <div class="group">
@@ -64,6 +64,10 @@
     <label class="slider" title="Brillo">Brillo <input id="sl-bright" type="range" min="0" max="1000" value="500" /></label>
     <label class="slider" title="Contraste">Contraste <input id="sl-contrast" type="range" min="0" max="1000" value="500" /></label>
     <label class="slider" title="Nitidez: realza los bordes">Nitidez <input id="sl-sharp" type="range" min="0" max="100" value="0" /></label>
+    <button id="btn-invert" title="Invertir densidades: lo negro pasa a blanco y lo blanco a negro">Invertir</button>
+    <select id="sel-color" title="Colores según la densidad"><option value="gray">Grises</option><option value="density">Colores por densidad</option></select>
+    <button id="btn-seg" title="Deja visibles solo las estructuras muy densas: dientes, implantes, coronas y restauraciones">Solo dientes e implantes</button>
+    <label class="slider hidden" id="seg-wrap" title="Sube el valor para quedarte solo con lo más denso (metal); bájalo para incluir esmalte y dentina">Umbral <input id="sl-seg" type="range" min="0" max="100" value="50" /></label>
     <div id="hint"></div>
   </div>
 
@@ -109,8 +113,12 @@
       <section class="vp" id="sec-3d" data-label="3D">
         <div class="vp-el" id="vp-3d"></div>
         <div class="vp-tools">
+          <button id="btn-3d-rot" class="mini active" title="Arrastrar con el botón izquierdo gira el modelo">Girar</button>
+          <button id="btn-3d-pan" class="mini" title="Arrastrar con el botón izquierdo mueve el modelo (también Shift + arrastrar)">Mover</button>
+          <button id="btn-3d-go" class="mini" title="Lleva los cortes axial, coronal y sagital al punto que miras en la 3D">Cortes aquí</button>
           <select id="preset-3d" title="Tipo de render 3D">
             <option value="Dental">Dental</option>
+            <option value="Colores">Colores por densidad</option>
             <option value="CT-Bone">Hueso (TC médica)</option>
             <option value="CT-MIP">MIP</option>
             <option value="CT-Soft-Tissue">Tejido blando</option>

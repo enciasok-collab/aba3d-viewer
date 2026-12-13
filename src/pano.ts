@@ -318,6 +318,7 @@ export function buildCross(g: Geom, c: Curve, s: number, o: CrossOpts): Plane {
 // ---------------------------------------------------------------- dibujo
 
 /** Escala de grises según la ventana, con nitidez opcional (matriz 3×3). */
+import { lut } from './look';
 export function planeToImage(pl: Plane, lower: number, upper: number, sharpen: number): ImageData {
   const { w, h, data } = pl;
   const span = Math.max(1e-6, upper - lower);
@@ -325,6 +326,7 @@ export function planeToImage(pl: Plane, lower: number, upper: number, sharpen: n
   for (let i = 0; i < data.length; i++) g8[i] = ((data[i] - lower) / span) * 255;
   const img = new ImageData(w, h);
   const out = img.data;
+  const L = lut();
   const a = sharpen;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -334,7 +336,8 @@ export function planeToImage(pl: Plane, lower: number, upper: number, sharpen: n
         v = g8[i] * (1 + 4 * a) - a * (g8[i - 1] + g8[i + 1] + g8[i - w] + g8[i + w]);
       }
       const o = i * 4;
-      out[o] = out[o + 1] = out[o + 2] = v; out[o + 3] = 255;
+      const q = (v < 0 ? 0 : v > 255 ? 255 : v | 0) * 3;
+      out[o] = L[q]; out[o + 1] = L[q + 1]; out[o + 2] = L[q + 2]; out[o + 3] = 255;
     }
   }
   return img;

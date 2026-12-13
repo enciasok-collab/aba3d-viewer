@@ -1,5 +1,6 @@
 // Modo seguro: cortes axial, coronal y sagital dibujados en canvas 2D (sin WebGL).
 import type { Geom } from './pano';
+import { lut } from './look';
 
 export interface Safe { show(): void; hide(): void; redraw(): void; reset(): void; isActive(): boolean; }
 
@@ -40,13 +41,14 @@ export function initSafe(host: HTMLElement, getGeom: () => Geom | null, getVOI: 
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const ctx = c.getContext('2d')!;
     const img = ctx.createImageData(w, h), o = img.data;
+    const L = lut();
     const p = pos[a];
     for (let y = 0; y < h; y++) {
       const yy = a === 0 ? y : h - 1 - y; // en coronal/sagital el techo del volumen queda arriba
       for (let x = 0; x < w; x++) {
         const idx = a === 0 ? x + yy * nx + p * nx * ny : a === 1 ? x + p * nx + yy * nx * ny : p + x * nx + yy * nx * ny;
-        let v = (d[idx] - lower) * sc; v = v < 0 ? 0 : v > 255 ? 255 : v;
-        const q = (y * w + x) * 4; o[q] = o[q + 1] = o[q + 2] = v; o[q + 3] = 255;
+        let v = (d[idx] - lower) * sc; v = v < 0 ? 0 : v > 255 ? 255 : v | 0;
+        const q = (y * w + x) * 4; o[q] = L[v * 3]; o[q + 1] = L[v * 3 + 1]; o[q + 2] = L[v * 3 + 2]; o[q + 3] = 255;
       }
     }
     ctx.putImageData(img, 0, 0);

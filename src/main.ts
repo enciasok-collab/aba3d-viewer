@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  init as csInit, RenderingEngine, Enums, volumeLoader, setVolumesForViewports, cache, getRenderingEngine, eventTarget,
+  init as csInit, RenderingEngine, Enums, volumeLoader, setVolumesForViewports, cache, getRenderingEngine, eventTarget, utilities,
 } from '@cornerstonejs/core';
 import * as csTools from '@cornerstonejs/tools';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
@@ -12,6 +12,7 @@ import { initSafe, type Safe } from './safe';
 import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type PresetName } from './voi';
 import { geomFromVolume, type Geom } from './pano';
 import { initPano } from './panoui';
+import { look, rgbPoints, mapName } from './look';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -96,6 +97,8 @@ async function boot() {
     },
   ]);
 
+  registerLooks();
+
   // Grupo MPR
   const mpr = ToolGroupManager.createToolGroup(MPR_GROUP);
   MPR_IDS.forEach((id) => mpr.addViewport(id, RE_ID));
@@ -113,9 +116,7 @@ async function boot() {
   const g3 = ToolGroupManager.createToolGroup(G3D);
   g3.addViewport('3d', RE_ID);
   ['TrackballRotate', 'Zoom', 'Pan'].forEach((n) => g3.addTool(n));
-  g3.setToolActive('TrackballRotate', { bindings: [{ mouseButton: MouseBindings.Primary }] });
-  g3.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }, { mouseButton: MouseBindings.Wheel }] });
-  g3.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }] });
+  set3DMode('rotate');
   if (OrientationMarkerTool) {
     try { g3.addTool('OrientationMarker', { overlayMarkerType: 1 }); g3.setToolEnabled('OrientationMarker'); } catch { /* opcional */ }
   }
@@ -145,7 +146,7 @@ async function boot() {
   pano = initPano({
     engine: () => engine,
     geom: () => geom,
-    voi: () => curVOI,
+    voi: () => effVOI(curVOI),
     sharpen: () => sharpAmount,
     onMode: (on) => {
       if (on) {
@@ -161,7 +162,7 @@ async function boot() {
     toast,
   });
 
-  safe = initSafe($('stage'), () => geom, () => curVOI);
+  safe = initSafe($('stage'), () => geom, () => effVOI(curVOI));
   wireUI();
   new ResizeObserver(() => engine.resize(true, false)).observe($('grid'));
   setHint(HINTS.WindowLevel);
@@ -228,12 +229,51 @@ function syncSliders() {
   ($('sl-bright') as HTMLInputElement).value = String(Math.round(t * 1000));
   ($('sl-contrast') as HTMLInputElement).value = String(Math.round(c * 1000));
 }
+// ---------------------------------------------------------------- solo dientes e implantes
+let segOn = false;
+let segThr = 1500;
+function segRange(): [number, number] {
+  if (!stats) return [0, 1];
+  return stats.hu ? [300, Math.max(1000, stats.max * 0.98)] : [stats.p(0.7), Math.max(stats.p(0.7) + 1, stats.max * 0.98)];
+}
+function segDefault(): number { return stats ? (stats.hu ? 1500 : stats.p(0.97)) : 1500; }
+function effVOI(v: VOI): VOI {
+  if (!segOn || !stats) return v;
+  return { lower: segThr, upper: Math.max(segThr + 1, stats.max) };
+}
+function applySeg() {
+  $('btn-seg').classList.toggle('active', segOn);
+  $('seg-wrap').classList.toggle('hidden', !segOn);
+  setVOI(curVOI);
+  apply3DPreset(($('preset-3d') as HTMLSelectElement).value);
+}
+
+// ---------------------------------------------------------------- invertir y colores
+function registerLooks() {
+  const reg = (utilities as any).colormap?.registerColormap;
+  if (!reg) return;
+  (['gray', 'density'] as const).forEach((c) => [false, true].forEach((inv) => {
+    const name = `aba3d-${c}${inv ? '-inv' : ''}`;
+    try { reg({ ColorSpace: 'RGB', Name: name, name, RGBPoints: rgbPoints(c, inv) }); } catch (e) { console.warn(e); }
+  }));
+}
+function applyLook() {
+  $('btn-invert').classList.toggle('active', look.invert);
+  try {
+    MPR_IDS.forEach((id) => (engine.getViewport(id) as any)?.setProperties({ colormap: { name: mapName() }, voiRange: effVOI(curVOI) }));
+    engine.renderViewports(MPR_IDS);
+  } catch (e) { console.warn(e); }
+  pano?.refreshImages();
+  safe?.redraw();
+}
+
 function setVOI(v: VOI, exceptId?: string) {
   if (!(Number.isFinite(v.lower) && Number.isFinite(v.upper) && v.upper > v.lower) && stats) v = { lower: stats.min, upper: stats.max > stats.min ? stats.max : stats.min + 1 };
   curVOI = v;
   settingVOI = true;
   try {
-    MPR_IDS.filter((id) => id !== exceptId).forEach((id) => (engine.getViewport(id) as any)?.setProperties({ voiRange: v }));
+    const ev = effVOI(v);
+    MPR_IDS.filter((id) => id !== exceptId).forEach((id) => (engine.getViewport(id) as any)?.setProperties({ voiRange: ev }));
     engine.renderViewports(MPR_IDS);
   } finally { settingVOI = false; }
   syncSliders();
@@ -247,6 +287,89 @@ function applyPreset(name: PresetName) {
 function applySharpen() {
   document.body.classList.toggle('sharp', sharpAmount > 0);
   $('sharpen-k').setAttribute('kernelMatrix', sharpenKernel(sharpAmount));
+}
+
+// ---------------------------------------------------------------- 3D: girar / mover
+function set3DMode(mode: 'rotate' | 'pan') {
+  const g3 = ToolGroupManager.getToolGroup(G3D);
+  if (!g3) return;
+  const Shift = (TEnums as any).KeyboardBindings?.Shift ?? 16;
+  const Ctrl = (TEnums as any).KeyboardBindings?.Ctrl ?? 17;
+  g3.setToolPassive('TrackballRotate'); g3.setToolPassive('Pan'); g3.setToolPassive('Zoom');
+  if (mode === 'rotate') {
+    g3.setToolActive('TrackballRotate', { bindings: [{ mouseButton: MouseBindings.Primary }] });
+    g3.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Auxiliary }, { mouseButton: MouseBindings.Primary, modifierKey: Shift }] });
+  } else {
+    g3.setToolActive('Pan', { bindings: [{ mouseButton: MouseBindings.Primary }, { mouseButton: MouseBindings.Auxiliary }] });
+    g3.setToolActive('TrackballRotate', { bindings: [{ mouseButton: MouseBindings.Primary, modifierKey: Shift }] });
+  }
+  g3.setToolActive('Zoom', { bindings: [{ mouseButton: MouseBindings.Secondary }, { mouseButton: MouseBindings.Wheel }, { mouseButton: MouseBindings.Primary, modifierKey: Ctrl }] });
+  document.getElementById('btn-3d-rot')?.classList.toggle('active', mode === 'rotate');
+  document.getElementById('btn-3d-pan')?.classList.toggle('active', mode === 'pan');
+}
+
+// ---------------------------------------------------------------- marca de "dónde estoy mirando" en los cortes
+const GAZE = '#ff4fa3';
+function gazeSvg(id: string): SVGSVGElement {
+  const host = document.getElementById(id === 'axial' ? 'vp-axial' : id === 'coronal' ? 'vp-coronal' : 'vp-sagittal')!;
+  let s = host.querySelector('svg.gaze') as SVGSVGElement | null;
+  if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg') as SVGSVGElement; s.setAttribute('class', 'gaze'); host.appendChild(s); }
+  return s;
+}
+function drawGaze() {
+  if (!currentVolumeId || pano?.isActive()) return;
+  const v3: any = engine?.getViewport('3d');
+  if (!v3) return;
+  const cam = v3.getCamera();
+  const sub = (a: number[], b: number[]) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const nrm = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const fp = cam.focalPoint as number[];
+  const dv = sub(fp, cam.position), dist = Math.hypot(dv[0], dv[1], dv[2]) || 1;
+  const dir = nrm(dv);
+  const right = nrm(cross(dir, cam.viewUp));
+  const up = nrm(cross(right, dir));
+  const cv: HTMLCanvasElement = v3.getCanvas();
+  const aspect = cv.clientWidth / Math.max(1, cv.clientHeight);
+  const halfH = cam.parallelProjection ? cam.parallelScale : dist * Math.tan(((cam.viewAngle ?? 30) * Math.PI) / 360);
+  const halfW = halfH * aspect;
+  const at = (sx: number, sy: number, sd = 0) => [0, 1, 2].map((i) => fp[i] + right[i] * halfW * sx + up[i] * halfH * sy + dir[i] * halfH * sd);
+  const corners = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
+  const tip = at(0, 0, 0.9);
+  MPR_IDS.forEach((id) => {
+    const vp: any = engine.getViewport(id);
+    const svg = gazeSvg(id);
+    if (!vp) { svg.innerHTML = ''; return; }
+    try {
+      const P = (w: number[]) => vp.worldToCanvas(w as any) as [number, number];
+      const pc = corners.map(P), c = P(fp), t = P(tip);
+      let out = `<polygon points="${pc.map((p) => p.join(',')).join(' ')}" fill="${GAZE}" fill-opacity="0.08" stroke="${GAZE}" stroke-width="2" stroke-dasharray="6 4"/>`;
+      out += `<line x1="${c[0]}" y1="${c[1]}" x2="${t[0]}" y2="${t[1]}" stroke="${GAZE}" stroke-width="2"/>`;
+      out += `<circle cx="${c[0]}" cy="${c[1]}" r="5" fill="${GAZE}" stroke="#fff" stroke-width="1.5"/>`;
+      const ang = Math.atan2(t[1] - c[1], t[0] - c[0]);
+      if (Math.hypot(t[0] - c[0], t[1] - c[1]) > 10) out += `<polygon points="${t[0]},${t[1]} ${t[0] - 10 * Math.cos(ang - 0.45)},${t[1] - 10 * Math.sin(ang - 0.45)} ${t[0] - 10 * Math.cos(ang + 0.45)},${t[1] - 10 * Math.sin(ang + 0.45)}" fill="${GAZE}"/>`;
+      svg.innerHTML = out;
+    } catch { svg.innerHTML = ''; }
+  });
+}
+let gazeRaf = 0;
+function scheduleGaze() { if (!gazeRaf) gazeRaf = requestAnimationFrame(() => { gazeRaf = 0; drawGaze(); }); }
+function gazeGo() {
+  const v3: any = engine.getViewport('3d');
+  if (!v3) return;
+  const fp = v3.getCamera().focalPoint as number[];
+  MPR_IDS.forEach((id) => {
+    const vp: any = engine.getViewport(id);
+    const cam = vp.getCamera();
+    const n = cam.viewPlaneNormal as number[];
+    const d = (fp[0] - cam.focalPoint[0]) * n[0] + (fp[1] - cam.focalPoint[1]) * n[1] + (fp[2] - cam.focalPoint[2]) * n[2];
+    vp.setCamera({
+      focalPoint: [0, 1, 2].map((i) => cam.focalPoint[i] + n[i] * d),
+      position: [0, 1, 2].map((i) => cam.position[i] + n[i] * d),
+    });
+    vp.render();
+  });
+  scheduleGaze();
 }
 
 function wireUI() {
@@ -269,6 +392,23 @@ function wireUI() {
   };
   zin.onchange = () => { if (zin.files?.length) openFiles(Array.from(zin.files)); zin.value = ''; };
   $('btn-quit').onclick = () => quitApp();
+  $('btn-3d-rot').onclick = () => set3DMode('rotate');
+  $('btn-3d-pan').onclick = () => set3DMode('pan');
+  $('btn-3d-go').onclick = () => gazeGo();
+  $('btn-invert').onclick = () => { look.invert = !look.invert; applyLook(); };
+  ($('sel-color') as HTMLSelectElement).onchange = (e) => { look.color = (e.target as HTMLSelectElement).value as any; applyLook(); };
+  $('btn-seg').onclick = () => { segOn = !segOn; applySeg(); };
+  ($('sl-seg') as HTMLInputElement).oninput = (e) => {
+    const [lo, hi] = segRange();
+    segThr = lo + (Number((e.target as HTMLInputElement).value) / 100) * (hi - lo);
+    if (segOn) { setVOI(curVOI); apply3DPreset(($('preset-3d') as HTMLSelectElement).value); }
+  };
+  ['vp-3d', 'vp-axial', 'vp-coronal', 'vp-sagittal'].forEach((id) => {
+    const el = $(id);
+    el.addEventListener(Enums.Events.CAMERA_MODIFIED, scheduleGaze as any);
+    el.addEventListener(Enums.Events.IMAGE_RENDERED, scheduleGaze as any);
+  });
+  window.addEventListener('resize', scheduleGaze);
   $('btn-safe').onclick = () => { if (!safe) return; if (safe.isActive()) { safe.hide(); $('btn-safe').classList.remove('active'); } else { safe.show(); $('btn-safe').classList.add('active'); } };
   $('err-close').onclick = () => $('errbox').classList.add('hidden');
   $('err-copy').onclick = () => { navigator.clipboard?.writeText($('errtxt').textContent || ''); toast('Diagnóstico copiado.'); };
@@ -442,6 +582,8 @@ async function loadSeries(series: SeriesInfo) {
   }
   geom = geomFromVolume(volume, data, stats.min);
   thr3D = stats.hu ? Math.max(300, Math.min(700, stats.p(0.9))) : stats.p(0.88);
+  segThr = segDefault();
+  { const [lo, hi] = segRange(); ($('sl-seg') as HTMLInputElement).value = String(Math.round(((segThr - lo) / (hi - lo)) * 100)); }
   pano?.reset();
   if (safe?.isActive()) safe.reset();
 
@@ -487,8 +629,9 @@ async function loadSeries(series: SeriesInfo) {
   setLoading(null);
   resetViews();
   // Cornerstone termina de dibujar de forma asíncrona: se vuelve a fijar nuestra ventana
+  setTimeout(() => { applyLook(); scheduleGaze(); }, 200);
   setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 250);
-  setTimeout(() => stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)), 900);
+  setTimeout(() => { stats && setVOI(presetVOI(($('wl-preset') as HTMLSelectElement).value as PresetName, stats)); applyLook(); scheduleGaze(); }, 900);
   MPR_IDS.concat(['3d']).forEach((id) => setTimeout(() => probe(id), 1500));
   // Autocomprobación: si el corte axial sigue negro, se prueba con la ventana completa y se avisa
   setTimeout(() => { try { saveDiagnostic(diag()); } catch { /* ignore */ } }, 3000);
@@ -520,7 +663,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.3.2'];
+  const L: string[] = ['ABA3D 0.4.0'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');
@@ -581,20 +724,63 @@ function dentalTF(vp: any, thr: number) {
   vp.render();
 }
 
+function colorTF(vp: any, thr: number) {
+  const actor = vp?.getDefaultActor?.()?.actor;
+  if (!actor || !stats) return;
+  const prop = actor.getProperty();
+  const c = prop.getRGBTransferFunction(0), o = prop.getScalarOpacity(0);
+  const lo = stats.min, hi = stats.max, span = Math.max(500, hi - thr);
+  const pts: [number, number, number, number, number][] = [
+    [lo, 0, 0, 0.2, 0],
+    [thr - span * 0.35, 0.1, 0.3, 0.8, 0],
+    [thr, 0.1, 0.7, 0.7, 0.05],
+    [thr + span * 0.1, 0.4, 0.85, 0.3, 0.25],
+    [thr + span * 0.3, 0.98, 0.85, 0.2, 0.6],
+    [thr + span * 0.6, 0.98, 0.45, 0.15, 0.85],
+    [hi, 1, 0.1, 0.1, 0.95],
+  ];
+  c.removeAllPoints(); o.removeAllPoints();
+  pts.forEach(([x, r, g, b, a]) => { c.addRGBPoint(x, r, g, b); o.addPoint(x, a); });
+  prop.setShade(true);
+  prop.setAmbient(0.25); prop.setDiffuse(0.8); prop.setSpecular(0.2); prop.setSpecularPower(12);
+  vp.render();
+}
+
+function segTF(vp: any, thr: number) {
+  const actor = vp?.getDefaultActor?.()?.actor;
+  if (!actor || !stats) return;
+  const prop = actor.getProperty();
+  const c = prop.getRGBTransferFunction(0), o = prop.getScalarOpacity(0);
+  const lo = stats.min, hi = Math.max(stats.max, thr + 10), band = Math.max(20, (hi - thr) * 0.04);
+  c.removeAllPoints(); o.removeAllPoints();
+  c.addRGBPoint(lo, 0, 0, 0);
+  c.addRGBPoint(thr, 0.93, 0.88, 0.75);
+  c.addRGBPoint(thr + (hi - thr) * 0.6, 1, 0.97, 0.92);
+  c.addRGBPoint(hi, 0.72, 0.8, 0.92);
+  o.addPoint(lo, 0); o.addPoint(thr - 1, 0); o.addPoint(thr + band, 1); o.addPoint(hi, 1);
+  prop.setShade(true);
+  prop.setAmbient(0.3); prop.setDiffuse(0.8); prop.setSpecular(0.4); prop.setSpecularPower(20);
+  vp.render();
+}
+
 function apply3DPreset(name: string) {
   preset3D = name;
   const vp: any = engine.getViewport('3d');
   if (!vp || !currentVolumeId) return;
   ($('shift-3d') as HTMLInputElement).value = '0';
   lastShift = 0;
-  if (name === 'Dental') dentalTF(vp, thr3D);
+  if (segOn) segTF(vp, segThr);
+  else if (name === 'Dental') dentalTF(vp, thr3D);
+  else if (name === 'Colores') colorTF(vp, thr3D);
   else { vp.setProperties({ preset: name }); vp.render(); }
 }
 
 let lastShift = 0;
 function shift3D(value: number) {
   const vp: any = engine.getViewport('3d');
+  if (segOn) return;
   if (preset3D === 'Dental') { dentalTF(vp, thr3D + value); return; }
+  if (preset3D === 'Colores') { colorTF(vp, thr3D + value); return; }
   const actor = vp?.getDefaultActor?.()?.actor;
   if (!actor) return;
   const delta = value - lastShift;
