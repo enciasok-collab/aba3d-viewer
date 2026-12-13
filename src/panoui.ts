@@ -94,7 +94,7 @@ export function initPano(ctx: PanoCtx) {
     const step = $('pano-step');
     if (ctrl.length === 0) {
       step.textContent = '① Con la rueda del mouse recorre el corte axial (izquierda) hasta ver el arco dentario. ② Haz clic sobre el arco, de un extremo al otro (de derecha a izquierda del paciente).';
-      banner.innerHTML = '<b>Paso 1.</b> Con la rueda del mouse busca un corte donde se vea el arco dentario.<br><b>Paso 2.</b> Haz clic sobre el arco, de <b>derecha a izquierda del paciente</b>, siguiendo los dientes (6 a 8 puntos; con la opción «elipse» la curva se ajusta sola). Puedes arrastrar un punto para corregirlo.';
+      banner.innerHTML = '<b>Paso 1.</b> Con la rueda del mouse busca un corte donde se vea el arco dentario.<br><b>Paso 2.</b> Haz clic sobre el arco, de <b>derecha a izquierda del paciente</b>, siguiendo los dientes (6 a 8 puntos; con la opción «elipse» la curva se ajusta sola). Arrastra un punto para moverlo; clic derecho sobre un punto lo borra.';
       banner.classList.remove('hidden');
     } else if (ctrl.length < 3) {
       step.textContent = `Llevas ${ctrl.length} punto${ctrl.length > 1 ? 's' : ''}. Sigue marcando sobre el arco hasta el otro extremo (mínimo 3; lo ideal son 6 a 8).`;
@@ -319,6 +319,23 @@ export function initPano(ctx: PanoCtx) {
       });
     }
   });
+  // clic derecho sobre un punto = borrarlo
+  axialEl.addEventListener('contextmenu', (e) => {
+    if (!active) return;
+    e.preventDefault(); e.stopPropagation();
+    const v = vp(), c = canvasXY(e as PointerEvent);
+    if (!v || !c) return;
+    let idx = -1, best = 16;
+    ctrl.forEach((q, i) => {
+      const p = v.worldToCanvas([q[0], q[1], v.getCamera().focalPoint[2]]);
+      const d = Math.hypot(p[0] - c[0], p[1] - c[1]);
+      if (d < best) { best = d; idx = i; }
+    });
+    if (idx < 0) return;
+    ctrl.splice(idx, 1);
+    if (ctrl.length >= 2) { updateGuide(); regen(); } else clearCurve();
+    drawAxial();
+  }, true);
   axialEl.addEventListener('pointermove', (e) => {
     if (!active || dragIdx < 0 || !(e.buttons & 1)) return;
     const v = vp(), c = canvasXY(e);
