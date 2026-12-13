@@ -174,8 +174,24 @@ fn save_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
     Ok(path.to_string_lossy().to_string())
 }
 
+/// Borra las cachés gráficas de WebView2 de ABA3D antes de abrir la ventana.
+/// Una caché de shaders dañada puede dejar las vistas en negro en los arranques siguientes.
+fn limpiar_cache_grafica() {
+    if let Ok(base) = std::env::var("LOCALAPPDATA") {
+        let eb = PathBuf::from(base).join("cl.aba3d.viewer").join("EBWebView");
+        for sub in ["Default\\GPUCache", "Default\\DawnCache", "Default\\DawnGraphiteCache", "Default\\DawnWebGPUCache", "GrShaderCache", "ShaderCache", "GraphiteDawnCache", "Default\\Code Cache"] {
+            let _ = fs::remove_dir_all(eb.join(sub));
+        }
+    }
+    // sin caché de shaders en disco (los parámetros se aplican al crear el WebView2)
+    if std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_err() {
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu-shader-disk-cache");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    limpiar_cache_grafica();
     tauri::Builder::default()
         .manage(Allowed::default())
         .invoke_handler(tauri::generate_handler![autoload_paths, expand_paths, read_file, save_image, save_text, exit_app])
