@@ -1,6 +1,6 @@
 [package]
 name = "aba3d-viewer"
-version = "0.7.0"
+version = "0.7.1"
 description = "ABA3D Visor CBCT"
 authors = ["ABA3D"]
 edition = "2021"

@@ -35,7 +35,6 @@ Requiere WebView2, que viene con Windows 10 y 11. El instalador lo agrega si fal
 - **Continua** (`L`): distancia angulada por tramos; doble clic o Enter termina.
 - **Rotar** (`G`): gira la imagen del corte para dejar vertical el eje del diente.
 - **Menos metal**: atenúa estrías y halo alrededor de implantes, coronas, endodoncias y tornillos (ayuda de lectura; no mide hueso pegado al metal con el filtro activo).
-- **Vía aérea**: segmentación automática con volumen de fosas nasales, nasofaringe, orofaringe, senos maxilares, celdillas etmoidales, frontales y esfenoidal. `*` = valor parcial (la cavidad sale cortada en el examen). Valores aproximados: revisar los colores sobre los cortes.
 
 ## Desarrollo
 

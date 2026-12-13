@@ -17,7 +17,6 @@ import { PolylineTool } from './polyline';
 import { initExams, findExisting, saveCopy, restoreMeasurements, saveMeasurements, setSession, dataEnabled, dataRoot, askChoice, examKey } from './exams';
 import { dataFiles } from './native';
 import { reduceMetal, metalThreshold } from './mar';
-import { initAirway } from './airwayui';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -61,7 +60,6 @@ let decimated = 1;
 let settingVOI = false;
 let pointerInMpr = false; // solo se aceptan cambios de ventana hechos por el usuario con el mouse
 let pano: ReturnType<typeof initPano>;
-let airway: ReturnType<typeof initAirway> | null = null;
 
 function toast(msg: string, ms = 3500) {
   const t = $('toast');
@@ -170,7 +168,6 @@ async function boot() {
     toast,
   });
 
-  airway = initAirway({ engine: () => engine, geom: () => geom, stats: () => stats, setLoading: (t, f) => setLoading(t, f ?? 0), toast });
   safe = initSafe($('stage'), () => geom, () => effVOI(curVOI));
   wireUI();
   new ResizeObserver(() => engine.resize(true, false)).observe($('grid'));
@@ -464,7 +461,7 @@ function wireUI() {
   $('btn-zip-2').onclick = () => zin.click();
   $('btn-diag').onclick = async () => {
     let t = '';
-    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.7.0\n(error al reunir datos: ' + (e?.message || e) + ')'; }
+    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.7.1\n(error al reunir datos: ' + (e?.message || e) + ')'; }
     const path = await saveDiagnostic(t);
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:99999;max-width:720px;background:#2a1a1f;border:1px solid #c0485c;border-radius:8px;padding:14px 16px;color:#ffd9de;font:13px/1.45 sans-serif;white-space:pre-wrap';
@@ -763,7 +760,6 @@ function setHintSaving(f: number) { setHint(`Guardando copia del examen en ${dat
 
 async function loadSeries(series: SeriesInfo) {
   curKey = '';
-  airway?.reset();
   marOn = false; $('btn-mar').classList.remove('active');
   if (marId) { try { cache.removeVolumeLoadObject(marId); } catch { /* ignore */ } marId = null; }
   (csTools as any).annotation?.state?.removeAllAnnotations?.();
@@ -879,7 +875,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.7.0'];
+  const L: string[] = ['ABA3D 0.7.1'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');

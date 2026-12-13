@@ -168,18 +168,3 @@ body.sharp #vp-axial canvas, body.sharp #vp-coronal canvas, body.sharp #vp-sagit
 .overlay.dialog .choices { flex-wrap: wrap; }
 button.danger { background: #6b2430; border-color: #c0485c; color: #fff; }
 
-/* vía aérea */
-.airway-ov { position: absolute; pointer-events: none; z-index: 4; image-rendering: pixelated; }
-#airway-panel { position: absolute; right: 12px; bottom: 12px; z-index: 60; width: 330px; background: rgba(18,29,36,.96); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
-#airway-panel .ap-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-#airway-panel .ap-head button { padding: 2px 8px; }
-#airway-table { width: 100%; border-collapse: collapse; }
-#airway-table td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
-#airway-table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#airway-table tr.absent td { color: var(--muted); }
-#airway-table tr.total td { font-weight: 700; border-bottom: none; }
-#airway-table .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-.ap-legend { color: var(--muted); margin: 6px 0; line-height: 1.35; }
-.ap-thr { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.ap-thr input { flex: 1; }
-.ap-btns { display: flex; gap: 6px; margin-top: 8px; }
