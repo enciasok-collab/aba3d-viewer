@@ -16,6 +16,7 @@ import { look, rgbPoints, mapName } from './look';
 import { PolylineTool } from './polyline';
 import { initExams, findExisting, saveCopy, restoreMeasurements, saveMeasurements, setSession, dataEnabled, dataRoot, askChoice, examKey } from './exams';
 import { dataFiles } from './native';
+import { reduceMetal, metalThreshold } from './mar';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -480,6 +481,7 @@ function wireUI() {
   $('btn-gaze-view').onclick = () => { gazeOn = !gazeOn; $('btn-gaze-view').classList.toggle('active', gazeOn); scheduleGaze(); };
   [TEnums.Events.ANNOTATION_ADDED, TEnums.Events.ANNOTATION_MODIFIED, TEnums.Events.ANNOTATION_REMOVED, TEnums.Events.ANNOTATION_COMPLETED].forEach((ev) => eventTarget.addEventListener(ev as any, scheduleGaze as any));
   $('btn-seg').onclick = () => { segOn = !segOn; applySeg(); };
+  $('btn-mar').onclick = () => toggleMar();
   ($('sl-seg') as HTMLInputElement).oninput = (e) => {
     const [lo, hi] = segRange();
     segThr = lo + (Number((e.target as HTMLInputElement).value) / 100) * (hi - lo);
@@ -699,10 +701,67 @@ function showPatient(s: StudyInfo) {
 
 let curKey = '';
 let currentRenderId = '';
+let baseRenderId = '';
+let marOn = false;
+let marId: string | null = null;
+let marBusy = false;
+
+/** Cambia el volumen que muestran los cortes y la 3D, conservando cámaras, ventana y aspecto. */
+async function swapRender(id: string) {
+  const ids = [...MPR_IDS, '3d'];
+  const cams = ids.map((v) => (engine.getViewport(v) as any)?.getCamera());
+  await setVolumesForViewports(engine, [{ volumeId: id }], MPR_IDS);
+  await setVolumesForViewports(engine, [{ volumeId: id }], ['3d']);
+  ids.forEach((v, i) => { try { if (cams[i]) (engine.getViewport(v) as any).setCamera(cams[i]); } catch { /* ignore */ } });
+  currentRenderId = id;
+  setVOI(curVOI);
+  apply3DPreset(($('preset-3d') as HTMLSelectElement).value);
+  applyLook();
+  engine.render();
+  scheduleGaze();
+}
+
+/** Botón "Menos metal": atenúa estrías y halo alrededor de implantes, coronas, endodoncias y tornillos. */
+async function toggleMar() {
+  if (!baseRenderId || !stats || marBusy) return;
+  const btn = $('btn-mar');
+  if (marOn) {
+    marOn = false; btn.classList.remove('active');
+    await swapRender(baseRenderId);
+    return;
+  }
+  if (!marId) {
+    marBusy = true;
+    try {
+      const vol: any = cache.getVolume(baseRenderId);
+      const data = vol.voxelManager?.getCompleteScalarDataArray?.() ?? vol.getScalarData?.();
+      const thr = metalThreshold(stats.min, stats.max, stats.hu);
+      setLoading('Reduciendo artefacto de metal…', 0);
+      const r = await reduceMetal(data, vol.dimensions, vol.spacing, thr, (f) => setLoading('Reduciendo artefacto de metal…', f));
+      setLoading(null);
+      if (r.metalVoxels < 30) { toast('No se detectó metal en este estudio.', 4000); return; }
+      const id = `aba3d-mar-${Date.now()}`;
+      volumeLoader.createLocalVolume(id, {
+        metadata: vol.metadata, dimensions: vol.dimensions, spacing: vol.spacing, origin: vol.origin,
+        direction: vol.direction, scalarData: r.data,
+      } as any);
+      marId = id;
+    } catch (e: any) {
+      console.error(e); setLoading(null);
+      toast('No se pudo reducir el artefacto de metal: ' + (e?.message || e), 8000);
+      return;
+    } finally { marBusy = false; }
+  }
+  marOn = true; btn.classList.add('active');
+  await swapRender(marId);
+  toast('Menos metal: se atenuó el ruido alrededor del metal. Es una ayuda de lectura; mide el hueso pegado al metal con el filtro apagado.', 7000);
+}
 function setHintSaving(f: number) { setHint(`Guardando copia del examen en ${dataRoot()}… ${Math.round(f * 100)}%`); }
 
 async function loadSeries(series: SeriesInfo) {
   curKey = '';
+  marOn = false; $('btn-mar').classList.remove('active');
+  if (marId) { try { cache.removeVolumeLoadObject(marId); } catch { /* ignore */ } marId = null; }
   (csTools as any).annotation?.state?.removeAllAnnotations?.();
   if (pano?.isActive()) pano.exit();
   setLoading('Preparando volumen…', 0);
@@ -764,6 +823,7 @@ async function loadSeries(series: SeriesInfo) {
     decimated = f;
   } else decimated = 1;
   currentRenderId = renderId;
+  baseRenderId = renderId;
   await setVolumesForViewports(engine, [{ volumeId: renderId }], MPR_IDS);
 
   ($('wl-preset') as HTMLSelectElement).value = 'auto';
