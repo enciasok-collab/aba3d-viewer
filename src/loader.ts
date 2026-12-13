@@ -9,6 +9,8 @@ export interface SeriesInfo {
   imageIds: string[];
   rows: number;
   cols: number;
+  /** Archivos DICOM de la serie (para guardar la copia en DATA). */
+  files: File[];
 }
 
 export interface StudyInfo {
@@ -16,6 +18,7 @@ export interface StudyInfo {
   patientId: string;
   studyDate: string;
   studyDescription: string;
+  studyUID: string;
   series: SeriesInfo[];
 }
 
@@ -57,7 +60,7 @@ export async function readStudy(files: File[], onProgress: (f: number) => void):
   const { wadouri } = dicomImageLoader as any;
   const candidates = files.filter((f) => f.size > 132 && !SKIP.test((f as any).webkitRelativePath || f.name));
   const bySeries = new Map<string, { info: SeriesInfo; items: { id: string; pos?: number[]; iop?: number[]; inst: number }[] }>();
-  let patientName = '', patientId = '', studyDate = '', studyDescription = '';
+  let patientName = '', patientId = '', studyDate = '', studyDescription = '', studyUID = '';
   let done = 0;
 
   await pool(candidates, 6, async (file) => {
@@ -79,6 +82,7 @@ export async function readStudy(files: File[], onProgress: (f: number) => void):
         patientId = str(v(n, 'PatientID'));
         studyDate = str(v(n, 'StudyDate'));
         studyDescription = str(v(n, 'StudyDescription'));
+        studyUID = str(v(n, 'StudyInstanceUID'));
       }
       let entry = bySeries.get(uid);
       if (!entry) {
@@ -90,11 +94,13 @@ export async function readStudy(files: File[], onProgress: (f: number) => void):
             imageIds: [],
             rows: Number(v(n, 'Rows')) || 0,
             cols: Number(v(n, 'Columns')) || 0,
+            files: [],
           },
           items: [],
         };
         bySeries.set(uid, entry);
       }
+      entry.info.files.push(file);
       const frames = Number(v(n, 'NumberOfFrames')) || 1;
       if (frames > 1) {
         // multiframe (algunos equipos exportan el volumen en un solo archivo)
@@ -132,7 +138,7 @@ export async function readStudy(files: File[], onProgress: (f: number) => void):
     series.push(info);
   }
   series.sort((a, b) => b.imageIds.length - a.imageIds.length);
-  return { patientName, patientId, studyDate, studyDescription, series };
+  return { patientName, patientId, studyDate, studyDescription, studyUID, series };
 }
 
 export function formatDate(d: string) {

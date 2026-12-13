@@ -84,3 +84,39 @@ export async function saveDiagnostic(text: string): Promise<string | null> {
     return await invoke<string>('save_text', buf as any, { headers: { 'x-name': 'd' } } as any);
   } catch (e) { console.warn('save_text', e); return null; }
 }
+
+// ------------------------------------------------------------------ archivo de exámenes (C:\DATA)
+export interface ExamMeta {
+  id: string;
+  key: string;            // StudyInstanceUID|SeriesInstanceUID
+  patientName: string;
+  patientId: string;
+  studyDate: string;
+  studyDescription: string;
+  series: string;
+  files: number;
+  savedAt: string;
+  complete: boolean;
+}
+
+export async function dataInfo(): Promise<{ enabled: boolean; root: string }> {
+  if (!isDesktop) return { enabled: false, root: '' };
+  try { return await invoke('data_info'); } catch { return { enabled: false, root: '' }; }
+}
+export async function dataList(): Promise<ExamMeta[]> {
+  if (!isDesktop) return [];
+  try { return await invoke<ExamMeta[]>('data_list'); } catch (e) { console.warn('data_list', e); return []; }
+}
+export async function dataWrite(id: string, name: string, data: ArrayBuffer | Uint8Array | string) {
+  const body = typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
+  await invoke('data_write', body as any, { headers: { 'x-id': id, 'x-name': name } } as any);
+}
+export async function dataReadText(id: string, name: 'aba3d.json' | 'medidas.json'): Promise<string | null> {
+  try { return await invoke<string>('data_read_text', { id, name }); } catch { return null; }
+}
+export async function dataDelete(id: string) { await invoke('data_delete', { id }); }
+/** Carga como File[] los DICOM de un examen guardado. */
+export async function dataFiles(id: string, onProgress: (f: number) => void): Promise<File[]> {
+  const paths = await invoke<string[]>('data_files', { id });
+  return pathsToFiles(paths, onProgress);
+}

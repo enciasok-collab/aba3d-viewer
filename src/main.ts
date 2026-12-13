@@ -14,6 +14,8 @@ import { geomFromVolume, type Geom } from './pano';
 import { initPano } from './panoui';
 import { look, rgbPoints, mapName } from './look';
 import { PolylineTool } from './polyline';
+import { initExams, findExisting, saveCopy, restoreMeasurements, saveMeasurements, setSession, dataEnabled, dataRoot, askChoice, examKey } from './exams';
+import { dataFiles } from './native';
 
 const {
   ToolGroupManager, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, LengthTool, AngleTool, ProbeTool,
@@ -172,6 +174,7 @@ async function boot() {
 
   // Modo pendrive: si hay un estudio junto al ejecutable, se abre solo.
   if (isDesktop) {
+    await initExams((id) => openExam(id));
     setLoading('Buscando estudio…', 0);
     const files = await autoloadFiles((f) => setLoading('Leyendo estudio del dispositivo…', f));
     setLoading(null);
@@ -455,7 +458,7 @@ function wireUI() {
   $('btn-zip-2').onclick = () => zin.click();
   $('btn-diag').onclick = async () => {
     let t = '';
-    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.5.1\n(error al reunir datos: ' + (e?.message || e) + ')'; }
+    try { t = diag(); } catch (e: any) { t = 'ABA3D 0.6.0\n(error al reunir datos: ' + (e?.message || e) + ')'; }
     const path = await saveDiagnostic(t);
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;left:50%;top:80px;transform:translateX(-50%);z-index:99999;max-width:720px;background:#2a1a1f;border:1px solid #c0485c;border-radius:8px;padding:14px 16px;color:#ffd9de;font:13px/1.45 sans-serif;white-space:pre-wrap';
@@ -585,8 +588,25 @@ function walkEntry(entry: any, out: File[]): Promise<void> {
   });
 }
 
-async function openFiles(files: File[]) {
+/** Abre un examen guardado en el archivo (C:\\DATA). Ahí sí se guardan las medidas. */
+async function openExam(id: string) {
   try {
+    await saveMeasurements();
+    setLoading('Abriendo examen guardado…', 0);
+    const files = await dataFiles(id, (f) => setLoading('Abriendo examen guardado…', f));
+    await openFiles(files, { kind: 'data', id });
+  } catch (e: any) {
+    console.error(e);
+    setLoading(null);
+    showError('No se pudo abrir el examen guardado: ' + (e?.message || e));
+  }
+}
+
+type Origin = { kind: 'external' } | { kind: 'data'; id: string };
+
+async function openFiles(files: File[], origin: Origin = { kind: 'external' }) {
+  try {
+    if (origin.kind === 'external') await saveMeasurements();
     setLoading('Leyendo archivos DICOM…', 0);
     files = await expandZips(files, (t) => setLoading(t, 0));
     setLoading('Leyendo archivos DICOM…', 0);
@@ -597,8 +617,50 @@ async function openFiles(files: File[]) {
       toast('No encontré un volumen DICOM en esa carpeta.');
       return;
     }
-    showPatient(study);
     const series = usable.length === 1 ? usable[0] : await pickSeries(usable);
+    if (origin.kind === 'data') {
+      showPatient(study);
+      setSession({ mode: 'none' });
+      await loadSeries(series);
+      const n = await restoreMeasurements(origin.id, currentRenderId);
+      setSession({ mode: 'data', id: origin.id });
+      engine.render();
+      scheduleGaze();
+      if (n) toast(`Examen guardado: ${n} medida${n === 1 ? '' : 's'} recuperada${n === 1 ? '' : 's'}.`, 4000);
+      return;
+    }
+    if (dataEnabled() && study.studyUID) {
+      const prev = await findExisting(study, series);
+      if (prev) {
+        setLoading(null);
+        const c = await askChoice('Este examen ya está en el archivo',
+          `${study.patientName || 'Paciente sin nombre'} · ${formatDate(study.studyDate)} ya fue guardado. ¿Abrir el examen guardado (con sus medidas) o ver este como examen temporal? En el temporal las medidas no se guardan.`,
+          [{ value: 'saved', label: 'Abrir el guardado', primary: true }, { value: 'temp', label: 'Ver este (temporal)' }]);
+        if (c === 'saved') { await openExam(prev.id); return; }
+        showPatient(study);
+        setSession({ mode: 'temp' });
+        await loadSeries(series);
+        return;
+      }
+      showPatient(study);
+      setSession({ mode: 'temp' });
+      await loadSeries(series);
+      // copia en segundo plano; al terminar el examen pasa a ser el guardado
+      const key = examKey(study, series);
+      saveCopy(study, series, (f) => setHintSaving(f))
+        .then((id) => {
+          if (curKey !== key) return;
+          setSession({ mode: 'data', id });
+          saveMeasurements();
+          toast(`Examen guardado en ${dataRoot()}. Las medidas quedan guardadas con él.`, 5000);
+          setHint(HINTS[activeTool] || '');
+        })
+        .catch((e) => { console.error(e); toast('No se pudo guardar la copia del examen en ' + dataRoot() + ': ' + (e?.message || e), 9000); });
+      curKey = key;
+      return;
+    }
+    showPatient(study);
+    setSession({ mode: 'temp' });
     await loadSeries(series);
   } catch (e: any) {
     console.error(e);
@@ -633,7 +695,13 @@ function showPatient(s: StudyInfo) {
   document.title = `${s.patientName || 'Estudio'} — ABA3D Viewer`;
 }
 
+let curKey = '';
+let currentRenderId = '';
+function setHintSaving(f: number) { setHint(`Guardando copia del examen en ${dataRoot()}… ${Math.round(f * 100)}%`); }
+
 async function loadSeries(series: SeriesInfo) {
+  curKey = '';
+  (csTools as any).annotation?.state?.removeAllAnnotations?.();
   if (pano?.isActive()) pano.exit();
   setLoading('Preparando volumen…', 0);
   if (currentVolumeId) {
@@ -693,6 +761,7 @@ async function loadSeries(series: SeriesInfo) {
     localVolumeId = renderId;
     decimated = f;
   } else decimated = 1;
+  currentRenderId = renderId;
   await setVolumesForViewports(engine, [{ volumeId: renderId }], MPR_IDS);
 
   ($('wl-preset') as HTMLSelectElement).value = 'auto';
@@ -744,7 +813,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.5.1'];
+  const L: string[] = ['ABA3D 0.6.0'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');

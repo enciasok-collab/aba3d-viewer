@@ -38,6 +38,7 @@ button.accent { background: #1f3a46; border-color: var(--accent); color: #bff3ee
 body.pano-mode #btn-pano { background: var(--accent-2); color: #fff; }
 button:disabled { opacity: .45; cursor: default; }
 
+.patient > div { overflow: hidden; text-overflow: ellipsis; }
 .patient { margin-left: auto; text-align: right; font-size: 12px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .patient b { color: var(--text); font-size: 13px; }
 
@@ -146,3 +147,23 @@ body.sharp #vp-axial canvas, body.sharp #vp-coronal canvas, body.sharp #vp-sagit
 .mini.active { background: #2ec4b6; color: #04211f; }
 #btn-invert.active, #btn-seg.active { background: #2ec4b6; color: #04211f; }
 .gaze { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; overflow: hidden; }
+
+/* archivo de exámenes */
+#exam-badge { font-weight: 600; }
+#exam-badge.saved { color: #7ee8dd; }
+#exam-badge.temp { color: #f4a261; }
+#empty .card { max-width: 680px; }
+#exam-box { margin-top: 22px; text-align: left; border-top: 1px solid var(--line); padding-top: 16px; }
+#exam-box h2 { text-align: center; }
+#exam-search { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); margin-bottom: 8px; }
+#exam-list { list-style: none; padding: 0; margin: 0; max-height: 42vh; overflow: auto; }
+#exam-list li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
+#exam-list li.none { padding: 10px 12px; color: var(--muted); border-style: dashed; }
+#exam-list .ex-main { flex: 1; padding: 9px 12px; cursor: pointer; min-width: 0; }
+#exam-list .ex-main:hover { color: var(--accent); }
+#exam-list small { color: var(--muted); display: block; }
+#exam-list .ex-del { margin-right: 8px; font-size: 12px; padding: 4px 8px; }
+.exam-root { display: block; margin-top: 8px; color: var(--muted); }
+.overlay.dialog { z-index: 200; }
+.overlay.dialog .choices { flex-wrap: wrap; }
+button.danger { background: #6b2430; border-color: #c0485c; color: #fff; }

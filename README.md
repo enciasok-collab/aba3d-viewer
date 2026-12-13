@@ -7,11 +7,19 @@ Visor de tomografía dental (CBCT) de ABA3D para Windows. Abre una carpeta con u
 - **Abrir estudio**: elige la carpeta del estudio o arrástrala sobre la ventana.
 - **Rueda del mouse**: recorre los cortes. **Botón derecho**: zoom. **Rueda presionada**: mover.
 - **Doble clic** en una vista: ampliarla o restaurarla.
-- Atajos: `W` contraste, `C` cruz, `M` mover, `Z` zoom, `D` distancia, `A` ángulo, `V` densidad, `R` restablecer.
+- Atajos: `W` contraste, `C` cruz, `M` mover, `Z` zoom, `D` distancia, `L` distancia continua (doble clic termina), `A` ángulo, `V` densidad, `R` restablecer.
 
-### Modo pendrive
+### Archivo de exámenes (C:\DATA)
 
-Si `ABA3D-Viewer-portable.exe` se copia a un pendrive junto a una carpeta `DICOM` (o `IMAGES` / `Estudio`), al abrirlo carga el estudio solo, sin instalar nada.
+Con el programa instalado (en `C:\Program Files\ABA3D Viewer`), cada examen que se abre desde una carpeta o ZIP se copia en `C:\DATA\<fecha>_<paciente>_<código>` junto con sus medidas. Al abrir el programa sin examen aparece el listado de exámenes guardados.
+
+Si se abre un examen que ya está en el archivo, el programa pregunta si abrir el guardado (con sus medidas) o ver el nuevo como **temporal**: en el temporal las medidas no se guardan.
+
+Al desinstalar se pregunta si borrar solo el programa o también los exámenes de `C:\DATA`.
+
+### Modo disco (pendrive / DVD)
+
+Si `ABA3D-Viewer-portable.exe` se copia a un pendrive o DVD junto a un archivo `.zip` con el examen, o a una carpeta `DICOM` (o `IMAGES` / `Estudio`), al abrirlo carga el estudio solo, sin instalar nada. En este modo no se escribe nada en el equipo.
 
 ```
 PENDRIVE/

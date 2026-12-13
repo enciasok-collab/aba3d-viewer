@@ -18,7 +18,7 @@
     <div class="brand">
       <img src="./icon.svg" alt="" class="logo" />
       <span class="brand-name">ABA3D</span>
-      <span class="brand-sub">Visor CBCT · v0.5.1</span>
+      <span class="brand-sub">Visor CBCT · v0.6.0</span>
     </div>
 
     <div class="group">
@@ -26,6 +26,7 @@
       <input id="input-folder" type="file" webkitdirectory multiple hidden />
       <button id="btn-zip" title="Abrir un estudio comprimido (.zip)">Abrir ZIP</button>
       <input id="input-zip" type="file" accept=".zip,application/zip" multiple hidden />
+      <button id="btn-exams" class="hidden" title="Exámenes guardados en el archivo (C:\DATA)">Exámenes</button>
       <button id="btn-pano" class="accent" title="Reconstrucción panorámica y cortes transversales">Panorámica</button>
     </div>
 
@@ -48,7 +49,7 @@
       <button id="btn-shot" title="Guardar captura de la vista activa">Captura</button>
     </div>
 
-    <div class="patient" id="patient-info"></div>
+    <div class="patient"><div id="patient-info"></div><div id="exam-badge"></div></div>
     <button id="btn-quit" class="quit" title="Cerrar el programa">Salir</button>
   </header>
 
@@ -152,6 +153,12 @@
         <div class="choices">
           <button id="btn-open-2" class="primary">Abrir carpeta</button>
           <button id="btn-zip-2" class="primary">Abrir archivo ZIP</button>
+        </div>
+        <div id="exam-box" class="hidden">
+          <h2>Exámenes guardados</h2>
+          <input id="exam-search" type="search" placeholder="Buscar por nombre, ID o descripción" />
+          <ul id="exam-list"></ul>
+          <small class="exam-root">Carpeta: <span id="exam-root"></span></small>
         </div>
       </div>
     </div>
