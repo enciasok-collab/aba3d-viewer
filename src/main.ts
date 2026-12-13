@@ -7,6 +7,7 @@ import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { readStudy, formatDate, type StudyInfo, type SeriesInfo } from './loader';
 import { autoloadFiles, droppedPathsToFiles, onNativeDrop, isDesktop, saveCanvasPNG, quitApp, saveDiagnostic } from './native';
 import { expandZips } from './zip';
+import { decimateData } from './decimate';
 import { initSafe, type Safe } from './safe';
 import { computeStats, presetVOI, sharpenKernel, type VolStats, type VOI, type PresetName } from './voi';
 import { geomFromVolume, type Geom } from './pano';
@@ -47,6 +48,8 @@ let geom: Geom | null = null;
 let curVOI: VOI = { lower: 0, upper: 1 };
 let sharpAmount = 0;
 let safe: Safe | null = null;
+let localVolumeId: string | null = null;
+let decimated = 1;
 let settingVOI = false;
 let pointerInMpr = false; // solo se aceptan cambios de ventana hechos por el usuario con el mouse
 let pano: ReturnType<typeof initPano>;
@@ -426,10 +429,7 @@ async function loadSeries(series: SeriesInfo) {
   const onImg = () => { loaded++; setLoading('Cargando cortes…', loaded / total); };
   eventTarget.addEventListener(Enums.Events.IMAGE_LOADED, onImg);
 
-  await new Promise<void>((resolve) => {
-    volume.load(() => resolve());
-    setVolumesForViewports(engine, [{ volumeId }], MPR_IDS);
-  });
+  await new Promise<void>((resolve) => { volume.load(() => resolve()); });
   eventTarget.removeEventListener(Enums.Events.IMAGE_LOADED, onImg);
 
   // Estadística del volumen: base del contraste automático, del 3D y de la panorámica
@@ -445,11 +445,38 @@ async function loadSeries(series: SeriesInfo) {
   pano?.reset();
   if (safe?.isActive()) safe.reset();
 
+  // Estudios muy grandes (p. ej. 640×640×768): la GPU de un notebook no los dibuja. Se muestran a menor
+  // resolución; la panorámica y las mediciones de la panorámica siguen usando el volumen completo.
+  const nvox = geom.dims[0] * geom.dims[1] * geom.dims[2];
+  const forced = Number(new URLSearchParams(location.search).get('dec')) || 0;
+  const f = forced || (nvox > 700e6 ? 3 : nvox > 150e6 ? 2 : 1);
+  let renderId = volumeId;
+  if (localVolumeId) { try { cache.removeVolumeLoadObject(localVolumeId); } catch { /* ignore */ } localVolumeId = null; }
+  if (f > 1) {
+    setLoading('Preparando vista de alta velocidad…', 0);
+    await new Promise((r) => setTimeout(r, 30));
+    const dec = decimateData(data, geom.dims, f);
+    const half = geom.ax.map((a, i) => a.map((x) => x * 0.5 * geom!.spacing[i] * (f - 1)));
+    const origin = [0, 1, 2].map((c) => geom!.origin[c] + half[0][c] + half[1][c] + half[2][c]) as any;
+    renderId = `aba3d-render-${Date.now()}`;
+    volumeLoader.createLocalVolume(renderId, {
+      metadata: volume.metadata,
+      dimensions: dec.dims,
+      spacing: geom.spacing.map((s) => s * f) as any,
+      origin,
+      direction: volume.direction,
+      scalarData: dec.data,
+    } as any);
+    localVolumeId = renderId;
+    decimated = f;
+  } else decimated = 1;
+  await setVolumesForViewports(engine, [{ volumeId: renderId }], MPR_IDS);
+
   ($('wl-preset') as HTMLSelectElement).value = 'auto';
   setVOI(presetVOI('auto', stats));
 
   try {
-    await setVolumesForViewports(engine, [{ volumeId }], ['3d']);
+    await setVolumesForViewports(engine, [{ volumeId: renderId }], ['3d']);
     apply3DPreset(($('preset-3d') as HTMLSelectElement).value);
   } catch (e: any) {
     console.error(e);
@@ -474,7 +501,8 @@ async function loadSeries(series: SeriesInfo) {
       else toast('Se ajustó la ventana a todo el rango del estudio.', 5000);
     }, 800);
   }, 2200);
-  toast(`${total} cortes cargados. Rueda: recorrer cortes · doble clic: ampliar una vista · botón "Panorámica": reconstrucción panorámica`, 6500);
+  if (decimated > 1) toast(`Estudio muy grande: las vistas se muestran a 1/${decimated} de resolución para que la tarjeta gráfica pueda dibujarlas. La panorámica usa la resolución completa.`, 9000);
+  else toast(`${total} cortes cargados. Rueda: recorrer cortes · doble clic: ampliar una vista · botón "Panorámica": reconstrucción panorámica`, 6500);
 }
 
 const lastBright: Record<string, number> = {};
@@ -492,7 +520,7 @@ function probe(id: string) {
 }
 
 function diag(volume?: any, series?: SeriesInfo): string {
-  const L: string[] = ['ABA3D 0.2.4'];
+  const L: string[] = ['ABA3D 0.2.5'];
   try {
     const c = document.createElement('canvas');
     const gl: any = c.getContext('webgl2');
@@ -506,6 +534,7 @@ function diag(volume?: any, series?: SeriesInfo): string {
   if (volume?.dimensions) L.push('Volumen: ' + volume.dimensions.join('×') + ' · espaciado ' + (volume.spacing || []).map((x: number) => x.toFixed(3)).join('/'));
   if (series) L.push(`Serie: ${series.imageIds.length} cortes, ${series.cols}×${series.rows}`);
   if (stats) L.push(`Valores: min ${stats.min}, max ${stats.max}, p30 ${stats.p(0.3)}, p90 ${stats.p(0.9)}, p99.5 ${stats.p(0.995)}, HU ${stats.hu}`);
+  L.push(`Reducción de resolución: 1/${decimated}`);
   L.push(`Ventana: ${Math.round(curVOI.lower)} a ${Math.round(curVOI.upper)} · nitidez ${sharpAmount.toFixed(2)}`);
   L.push('Brillo medio dibujado (0-255): ' + Object.entries(lastBright).map(([k, v]) => `${k} ${v}`).join(', '));
   try { L.push('Caché: ' + Math.round((cache as any).getCacheSize() / 1048576) + ' MB de ' + Math.round((cache as any).getMaxCacheSize() / 1048576)); } catch { /* ignore */ }
